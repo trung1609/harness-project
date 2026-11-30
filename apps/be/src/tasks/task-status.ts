@@ -91,8 +91,20 @@ export function computeTaskStatus(
 ): { displayStatus: TaskDisplayStatus; lateDays: number } {
   const scheduledDay = toVietnamDayNumber(input.scheduledDate);
 
-  if (input.progress === 'DONE' && input.completedAt !== null) {
-    const completedDay = instantToVietnamDayNumber(input.completedAt);
+  if (input.progress === 'DONE') {
+    const completedAt =
+      input.completedAt instanceof Date
+        ? input.completedAt
+        : input.completedAt
+          ? new Date(input.completedAt)
+          : null;
+    if (!completedAt || Number.isNaN(completedAt.getTime())) {
+      return {
+        displayStatus: 'DONE',
+        lateDays: 0,
+      };
+    }
+    const completedDay = instantToVietnamDayNumber(completedAt);
     return {
       displayStatus: 'DONE',
       lateDays: Math.max(0, completedDay - scheduledDay),

@@ -64,15 +64,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed top-4 right-4 z-[100] flex w-full max-w-sm flex-col gap-2.5 px-4 sm:px-0"
+        className="pointer-events-none fixed inset-x-3 top-4 z-[100] mx-auto flex max-w-sm flex-col gap-2.5 sm:inset-x-auto sm:right-4 sm:w-full"
       >
         {items.map((item) => {
           const style =
             item.variant === 'error'
-              ? 'border-rose-200 bg-white text-rose-900'
+              ? 'border-rose-200 bg-[var(--surface-card)] text-rose-900 dark:border-rose-900/60 dark:text-rose-200'
               : item.variant === 'success'
-                ? 'border-emerald-200 bg-white text-emerald-900'
-                : 'border-blue-200 bg-white text-slate-900';
+                ? 'border-emerald-200 bg-[var(--surface-card)] text-emerald-900 dark:border-emerald-900/60 dark:text-emerald-200'
+                : 'border-blue-200 bg-[var(--surface-card)] text-slate-900 dark:border-blue-900/60 dark:text-slate-100';
 
           const Icon =
             item.variant === 'error'
@@ -83,10 +83,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
           const iconColor =
             item.variant === 'error'
-              ? 'text-rose-600'
+              ? 'text-rose-600 dark:text-rose-400'
               : item.variant === 'success'
-                ? 'text-emerald-600'
-                : 'text-blue-600';
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-blue-600 dark:text-blue-400';
 
           return (
             <div
@@ -102,7 +102,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 type="button"
                 aria-label="Đóng thông báo"
                 onClick={() => dismiss(item.id)}
-                className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
               >
                 <X className="h-4 w-4" strokeWidth={1.75} />
               </button>

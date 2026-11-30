@@ -31,7 +31,17 @@ import {
   type SeriesEditScope,
 } from './scheduling.repository.js';
 import { SchedulingService } from './scheduling.service.js';
-import { InvalidScheduleDateError } from './vietnam-dates.js';
+import {
+  InvalidScheduleDateError,
+  type RecurrenceType,
+} from './vietnam-dates.js';
+
+const VALID_RECURRENCE_TYPES = new Set<RecurrenceType>([
+  'DAILY',
+  'WEEKDAYS',
+  'WEEKLY',
+  'MONTHLY',
+]);
 
 /**
  * Thin HTTP controller for timetable week queries and weekly recurring series edits/deletions.
@@ -74,6 +84,9 @@ export class SchedulingController {
       startTime?: unknown;
       endTime?: unknown;
       progress?: unknown;
+      recurrenceType?: unknown;
+      untilDate?: unknown;
+      occurrenceCount?: unknown;
     },
   ) {
     if (
@@ -86,6 +99,35 @@ export class SchedulingController {
       throw new ValidationAppException(
         'title, scheduledDate, startTime, and endTime are required',
       );
+    }
+
+    let recurrenceType: RecurrenceType | undefined;
+    if (body.recurrenceType !== undefined) {
+      if (
+        typeof body.recurrenceType !== 'string' ||
+        !VALID_RECURRENCE_TYPES.has(body.recurrenceType as RecurrenceType)
+      ) {
+        throw new ValidationAppException(
+          'recurrenceType must be DAILY, WEEKDAYS, WEEKLY, or MONTHLY',
+        );
+      }
+      recurrenceType = body.recurrenceType as RecurrenceType;
+    }
+
+    let untilDate: string | undefined;
+    if (body.untilDate !== undefined && body.untilDate !== null && body.untilDate !== '') {
+      if (typeof body.untilDate !== 'string') {
+        throw new ValidationAppException('untilDate must be YYYY-MM-DD');
+      }
+      untilDate = body.untilDate;
+    }
+
+    let occurrenceCount: number | undefined;
+    if (body.occurrenceCount !== undefined && body.occurrenceCount !== null) {
+      if (typeof body.occurrenceCount !== 'number') {
+        throw new ValidationAppException('occurrenceCount must be a number');
+      }
+      occurrenceCount = body.occurrenceCount;
     }
 
     const progress =
@@ -104,6 +146,9 @@ export class SchedulingController {
           startTime: body.startTime,
           endTime: body.endTime,
           progress,
+          recurrenceType,
+          untilDate,
+          occurrenceCount,
         },
       );
     } catch (error: unknown) {

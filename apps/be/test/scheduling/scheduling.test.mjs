@@ -135,6 +135,46 @@ test('AC-03, AC-05, AC-08, AC-09: monthly weekly recurrence, month-end clamp, ro
     const novWeek = await service.getTimetableWeek(owner, '2026-11-23');
     assert.equal(novWeek.tasks.length, 1);
     assert.equal(novWeek.tasks[0].seriesId, novSeries.seriesId);
+
+    // 9. EN-04: Flexible recurrence rules (DAILY, WEEKDAYS, MONTHLY with end-of-month clamping)
+    const dailySeries = await service.createWeeklySeries(owner, {
+      title: 'Daily Standup',
+      scheduledDate: '2027-01-01',
+      startTime: '09:00',
+      endTime: '09:15',
+      recurrenceType: 'DAILY',
+      occurrenceCount: 3,
+    });
+    assert.deepEqual(
+      dailySeries.occurrences.map((o) => o.scheduledDate),
+      ['2027-01-01', '2027-01-02', '2027-01-03'],
+    );
+
+    const weekdaySeries = await service.createWeeklySeries(owner, {
+      title: 'Weekday Focus',
+      scheduledDate: '2027-01-01', // Friday
+      startTime: '10:00',
+      endTime: '11:00',
+      recurrenceType: 'WEEKDAYS',
+      occurrenceCount: 3,
+    });
+    assert.deepEqual(
+      weekdaySeries.occurrences.map((o) => o.scheduledDate),
+      ['2027-01-01', '2027-01-04', '2027-01-05'],
+    );
+
+    const monthlySeries = await service.createWeeklySeries(owner, {
+      title: 'Month-End Review',
+      scheduledDate: '2027-01-31',
+      startTime: '18:00',
+      endTime: '19:00',
+      recurrenceType: 'MONTHLY',
+      occurrenceCount: 3,
+    });
+    assert.deepEqual(
+      monthlySeries.occurrences.map((o) => o.scheduledDate),
+      ['2027-01-31', '2027-02-28', '2027-03-31'],
+    );
   } finally {
     await pool.end();
   }

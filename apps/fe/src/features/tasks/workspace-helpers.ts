@@ -112,3 +112,164 @@ export function filterTasksByStatus(
   }
   return tasks.filter((task) => task.displayStatus === statusFilter);
 }
+
+/**
+ * Returns minutes since midnight in Asia/Ho_Chi_Minh (+07:00).
+ */
+export function currentVietnamMinutes(now: Date = new Date()): number {
+  const vn = new Date(now.getTime() + VIETNAM_OFFSET_MS);
+  return vn.getUTCHours() * 60 + vn.getUTCMinutes();
+}
+
+/**
+ * Converts HH:mm or HH:mm:ss to minutes since midnight.
+ */
+export function timeToMinutes(hhmm: string): number {
+  const parts = hhmm.split(':').map(Number);
+  const h = Number.isFinite(parts[0]) ? parts[0] : 0;
+  const m = Number.isFinite(parts[1]) ? parts[1] : 0;
+  return h * 60 + m;
+}
+
+export interface PositionedTimeBlock {
+  task: TaskItem;
+  col: number;
+  totalCols: number;
+  topPct: number;
+  heightPct: number;
+}
+
+/**
+ * Lays out overlapping same-day tasks into parallel columns for a 06:00–23:00 grid.
+ */
+export function layoutOverlappingTasks(
+  dayTasks: TaskItem[],
+  gridStartHour = 6,
+  gridEndHour = 23,
+): PositionedTimeBlock[] {
+  const startBound = gridStartHour * 60;
+  const endBound = gridEndHour * 60;
+  const span = Math.max(60, endBound - startBound);
+
+  const sorted = [...dayTasks]
+    .map((task) => {
+      const s = Math.max(startBound, timeToMinutes(task.startTime));
+      const e = Math.min(endBound, Math.max(s + 25, timeToMinutes(task.endTime)));
+      return { task, start: s, end: e };
+    })
+    .filter((item) => item.end > startBound && item.start < endBound)
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+
+  const clusters: Array<Array<{ task: TaskItem; start: number; end: number }>> = [];
+  let currentCluster: Array<{ task: TaskItem; start: number; end: number }> = [];
+  let clusterEnd = -1;
+
+  for (const item of sorted) {
+    if (currentCluster.length === 0 || item.start < clusterEnd) {
+      currentCluster.push(item);
+      clusterEnd = Math.max(clusterEnd, item.end);
+    } else {
+      clusters.push(currentCluster);
+      currentCluster = [item];
+      clusterEnd = item.end;
+    }
+  }
+  if (currentCluster.length > 0) {
+    clusters.push(currentCluster);
+  }
+
+  const placed: PositionedTimeBlock[] = [];
+  for (const cluster of clusters) {
+    const colEnds: number[] = [];
+    const assigned: Array<{
+      item: { task: TaskItem; start: number; end: number };
+      col: number;
+    }> = [];
+
+    for (const item of cluster) {
+      let col = colEnds.findIndex((end) => end <= item.start);
+      if (col === -1) {
+        col = colEnds.length;
+        colEnds.push(item.end);
+      } else {
+        colEnds[col] = item.end;
+      }
+      assigned.push({ item, col });
+    }
+
+    const totalCols = Math.max(1, colEnds.length);
+    for (const entry of assigned) {
+      placed.push({
+        task: entry.item.task,
+        col: entry.col,
+        totalCols,
+        topPct: ((entry.item.start - startBound) / span) * 100,
+        heightPct: Math.max(4, ((entry.item.end - entry.item.start) / span) * 100),
+      });
+    }
+  }
+
+  return placed;
+}
+
+/**
+ * Strips HTML tags and entities to create a clean plain-text note preview.
+ */
+export function stripHtmlPreview(html: string, maxLen = 140): string {
+  const plain = html
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (plain.length <= maxLen) return plain;
+  return `${plain.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+export interface NoteHeadingItem {
+  index: number;
+  level: 1 | 2 | 3;
+  text: string;
+}
+
+/**
+ * Extracts H1–H3 headings from rich-text note HTML for the outline panel.
+ */
+export function extractNoteHeadings(html: string): NoteHeadingItem[] {
+  const headings: NoteHeadingItem[] = [];
+  const regex = /<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/gi;
+  let match: RegExpExecArray | null;
+  let idx = 0;
+  while ((match = regex.exec(html)) !== null) {
+    const text = stripHtmlPreview(match[2], 120);
+    if (text) {
+      headings.push({
+        index: idx,
+        level: Number(match[1]) as 1 | 2 | 3,
+        text,
+      });
+      idx += 1;
+    }
+  }
+  return headings;
+}
+
+/**
+ * Computes word count and estimated reading minutes from rich-text note HTML.
+ */
+export function computeNoteStats(html: string): {
+  words: number;
+  readingMinutes: number;
+} {
+  const plain = stripHtmlPreview(html, 100_000);
+  if (!plain) return { words: 0, readingMinutes: 0 };
+  const words = plain.split(/\s+/).filter(Boolean).length;
+  return {
+    words,
+    readingMinutes: Math.max(1, Math.ceil(words / 200)),
+  };
+}

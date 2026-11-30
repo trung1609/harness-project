@@ -1,4 +1,6 @@
 import { apiFetch, type ApiFetchOptions } from '../../lib/api/client';
+import type { TagItem } from '../tags/tags-api';
+import type { TaskItem } from '../tasks/tasks-api';
 
 export interface NoteItem {
   id: string;
@@ -8,6 +10,18 @@ export interface NoteItem {
   startsAt: string;
   updatedAt: string;
   deletedAt?: string | null;
+  isPinned?: boolean;
+  pinnedAt?: string | null;
+  tags?: TagItem[];
+}
+
+export interface NoteRevisionItem {
+  id: string;
+  ownerId: string;
+  noteId: string;
+  title: string;
+  body: string;
+  createdAt: string;
 }
 
 export interface PaginatedResponse<T> {
@@ -17,15 +31,26 @@ export interface PaginatedResponse<T> {
   totalItems: number;
 }
 
+export interface ListNotesFilters {
+  q?: string;
+  tagId?: string;
+}
+
 export function createNotesApiClient(
   baseOptions: Pick<ApiFetchOptions, 'fetchImpl' | 'baseUrl' | 'cookieSource'> = {},
 ) {
   return {
-    listNotes(page = 1, pageSize = 10) {
-      return apiFetch<PaginatedResponse<NoteItem>>(
-        `/notes?page=${page}&pageSize=${pageSize}`,
-        { ...baseOptions, method: 'GET' },
-      );
+    listNotes(page = 1, pageSize = 10, filters: ListNotesFilters = {}) {
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(pageSize),
+      });
+      if (filters.q) params.set('q', filters.q);
+      if (filters.tagId) params.set('tagId', filters.tagId);
+      return apiFetch<PaginatedResponse<NoteItem>>(`/notes?${params.toString()}`, {
+        ...baseOptions,
+        method: 'GET',
+      });
     },
     getNote(noteId: string) {
       return apiFetch<NoteItem>(`/notes/${encodeURIComponent(noteId)}`, {
@@ -42,7 +67,12 @@ export function createNotesApiClient(
     },
     updateNote(
       noteId: string,
-      patch: { title?: string; body?: string; startsAt?: string },
+      patch: {
+        title?: string;
+        body?: string;
+        startsAt?: string;
+        isPinned?: boolean;
+      },
     ) {
       return apiFetch<NoteItem>(`/notes/${encodeURIComponent(noteId)}`, {
         ...baseOptions,
@@ -73,6 +103,24 @@ export function createNotesApiClient(
         ...baseOptions,
         method: 'DELETE',
       });
+    },
+    listLinkedTasks(noteId: string, page = 1, pageSize = 20) {
+      return apiFetch<PaginatedResponse<TaskItem>>(
+        `/notes/${encodeURIComponent(noteId)}/tasks?page=${page}&pageSize=${pageSize}`,
+        { ...baseOptions, method: 'GET' },
+      );
+    },
+    listRevisions(noteId: string) {
+      return apiFetch<{ items: NoteRevisionItem[] }>(
+        `/notes/${encodeURIComponent(noteId)}/revisions`,
+        { ...baseOptions, method: 'GET' },
+      );
+    },
+    restoreRevision(noteId: string, revisionId: string) {
+      return apiFetch<NoteItem>(
+        `/notes/${encodeURIComponent(noteId)}/revisions/${encodeURIComponent(revisionId)}/restore`,
+        { ...baseOptions, method: 'POST' },
+      );
     },
   };
 }

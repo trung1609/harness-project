@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { TaskRecord } from '../tasks/tasks.repository.js';
+import type { RecurrenceType } from './vietnam-dates.js';
 import { addDays, diffDays, monthEndOf } from './vietnam-dates.js';
 
 export class SeriesConflictError extends Error {
@@ -77,19 +78,31 @@ export class SchedulingRepository {
       endTime: string;
       progress?: 'TODO' | 'IN_PROGRESS' | 'DONE';
       completedAt?: Date | null;
+      recurrenceType?: RecurrenceType;
+      untilDate?: string | null;
+      occurrenceCount?: number | null;
     },
   ): Promise<{ seriesId: string; occurrences: TaskRecord[] }> {
     const seriesId = randomUUID();
     const progress = input.progress ?? 'TODO';
     const completedAt = progress === 'DONE' ? (input.completedAt ?? new Date()) : null;
+    const recurrenceType = input.recurrenceType ?? 'WEEKLY';
     const client = await this.pool.connect();
 
     try {
       await client.query('BEGIN');
       await client.query(
-        `INSERT INTO task_series (id, owner_id, series_month)
-         VALUES ($1, $2, $3::date)`,
-        [seriesId, ownerId, seriesMonth],
+        `INSERT INTO task_series
+           (id, owner_id, series_month, recurrence_type, until_date, occurrence_count)
+         VALUES ($1, $2, $3::date, $4, $5::date, $6)`,
+        [
+          seriesId,
+          ownerId,
+          seriesMonth,
+          recurrenceType,
+          input.untilDate ?? null,
+          input.occurrenceCount ?? null,
+        ],
       );
 
       const occurrences: TaskRecord[] = [];
@@ -133,6 +146,7 @@ export class SchedulingRepository {
       `SELECT ${TASK_SELECT}
        FROM tasks
        WHERE owner_id = $1
+         AND deleted_at IS NULL
          AND scheduled_date BETWEEN $2::date AND $3::date
        ORDER BY scheduled_date ASC, start_time ASC, id ASC`,
       [ownerId, weekStart, weekEnd],
@@ -156,8 +170,16 @@ export class SchedulingRepository {
     try {
       await client.query('BEGIN');
 
-      const seriesRes = await client.query<{ series_month: string }>(
-        `SELECT TO_CHAR(series_month, 'YYYY-MM-DD') AS series_month
+      const seriesRes = await client.query<{
+        series_month: string;
+        recurrence_type: RecurrenceType;
+        until_date: string | null;
+        occurrence_count: number | null;
+      }>(
+        `SELECT TO_CHAR(series_month, 'YYYY-MM-DD') AS series_month,
+                recurrence_type,
+                TO_CHAR(until_date, 'YYYY-MM-DD') AS until_date,
+                occurrence_count
          FROM task_series
          WHERE owner_id = $1 AND id = $2
          FOR UPDATE`,
@@ -166,8 +188,13 @@ export class SchedulingRepository {
       if (seriesRes.rows.length === 0) {
         throw new SeriesNotFoundError();
       }
-      const seriesMonth = seriesRes.rows[0].series_month;
+      const seriesRow = seriesRes.rows[0];
+      const seriesMonth = seriesRow.series_month;
       const monthEnd = monthEndOf(seriesMonth);
+      const isSingleMonthWeekly =
+        seriesRow.recurrence_type === 'WEEKLY' &&
+        seriesRow.until_date === null &&
+        seriesRow.occurrence_count === null;
 
       const occRes = await client.query<TaskRow>(
         `SELECT ${TASK_SELECT}
@@ -220,13 +247,15 @@ export class SchedulingRepository {
         let targetDate = occ.scheduledDate;
         if (changes.scheduledDate) {
           targetDate = addDays(occ.scheduledDate, offsetDays);
-          if (targetDate < seriesMonth) {
-            throw new SeriesConflictError(
-              'Date shift cannot move an occurrence into a previous month',
-            );
-          }
-          if (targetDate > monthEnd) {
-            targetDate = monthEnd;
+          if (isSingleMonthWeekly) {
+            if (targetDate < seriesMonth) {
+              throw new SeriesConflictError(
+                'Date shift cannot move an occurrence into a previous month',
+              );
+            }
+            if (targetDate > monthEnd) {
+              targetDate = monthEnd;
+            }
           }
         }
         plannedDates.set(occ.id, targetDate);

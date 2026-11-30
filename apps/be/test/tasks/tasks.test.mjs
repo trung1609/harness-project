@@ -7,9 +7,15 @@ import { createPgPool } from '../../dist/db/postgres.js';
 import { InvalidPaginationError } from '../../dist/lists/pagination.js';
 import { NotesRepository } from '../../dist/notes/notes.repository.js';
 import { ResourceNotFoundError } from '../../dist/notes/notes.service.js';
-import { InvalidTaskSlotError } from '../../dist/tasks/task-status.js';
+import {
+  computeTaskStatus,
+  InvalidTaskSlotError,
+} from '../../dist/tasks/task-status.js';
 import { TasksRepository } from '../../dist/tasks/tasks.repository.js';
 import { TasksService } from '../../dist/tasks/tasks.service.js';
+import { ExportsService } from '../../dist/exports/exports.service.js';
+import { InsightsService } from '../../dist/insights/insights.service.js';
+import { RemindersService } from '../../dist/mail/reminders.service.js';
 
 const config = loadDatabaseConfig();
 
@@ -130,6 +136,45 @@ test('AC-01, AC-02, AC-04, AC-10, AC-11, AC-16, AC-18: tasks status, Vietnam mid
     assert.equal(lateDone.displayStatus, 'DONE');
     assert.equal(lateDone.lateDays, 1);
 
+    // Late days stay frozen to completedAt across subsequent days (never drifting with now)
+    for (const laterIso of [
+      '2026-11-28T10:00:00+07:00',
+      '2026-11-30T10:00:00+07:00',
+      '2026-12-06T10:00:00+07:00',
+    ]) {
+      const fetchedLater = await service.getTask(
+        ownerA,
+        task2.id,
+        new Date(laterIso),
+      );
+      assert.equal(fetchedLater.displayStatus, 'DONE');
+      assert.equal(fetchedLater.lateDays, 1);
+
+      const listedLater = await service.listTasks(
+        ownerA,
+        1,
+        10,
+        new Date(laterIso),
+        { progress: 'DONE' },
+      );
+      const foundLater = listedLater.items.find((t) => t.id === task2.id);
+      assert.ok(foundLater);
+      assert.equal(foundLater.displayStatus, 'DONE');
+      assert.equal(foundLater.lateDays, 1);
+    }
+
+    const doneMissingCompletedAt = computeTaskStatus(
+      {
+        scheduledDate: '2026-11-26',
+        startTime: '09:30',
+        progress: 'DONE',
+        completedAt: null,
+      },
+      new Date('2026-11-30T10:00:00+07:00'),
+    );
+    assert.equal(doneMissingCompletedAt.displayStatus, 'DONE');
+    assert.equal(doneMissingCompletedAt.lateDays, 0);
+
     // 5. Ownership & note link cleanup (AC-04, AC-11)
     const noteA = await notesRepo.create(ownerA, {
       title: 'Note A',
@@ -185,6 +230,142 @@ test('AC-01, AC-02, AC-04, AC-10, AC-11, AC-16, AC-18: tasks status, Vietnam mid
       service.listTasks(ownerA, 1, 15),
       InvalidPaginationError,
     );
+
+    // EN-03: Task subtasks and 30-day archive/restore
+    const archivedTasksBefore = await service.listArchivedTasks(ownerA);
+    assert.equal(archivedTasksBefore.totalItems, 1);
+    assert.equal(archivedTasksBefore.items[0].id, task1.id);
+
+    const restoredTask = await service.restoreTask(ownerA, task1.id);
+    assert.equal(restoredTask.id, task1.id);
+
+    const sub = await service.createSubtask(ownerA, task1.id, 'Draft outline');
+    assert.equal(sub.isDone, false);
+    const updatedSub = await service.updateSubtask(ownerA, task1.id, sub.id, {
+      isDone: true,
+    });
+    assert.equal(updatedSub.isDone, true);
+    const taskWithSub = await service.getTask(ownerA, task1.id);
+    assert.equal(taskWithSub.subtasks.length, 1);
+    assert.equal(taskWithSub.subtasks[0].isDone, true);
+
+    // EN-05: Focus sessions, Insights summary, and Markdown / ICS exports
+    const insightsService = new InsightsService(pool);
+    const exportsService = new ExportsService(pool);
+
+    const session = await insightsService.recordFocusSession(
+      ownerA,
+      task1.id,
+      25,
+      new Date('2026-11-26T10:00:00+07:00'),
+    );
+    assert.equal(session.durationMinutes, 25);
+
+    const summary = await insightsService.getInsights(
+      ownerA,
+      'week',
+      new Date('2026-11-28T12:00:00+07:00'),
+    );
+    assert.equal(summary.totalFocusMinutes, 25);
+    assert.ok(summary.totalTasks >= 12);
+
+    const md = await exportsService.exportNotesMarkdown(ownerA);
+    assert.ok(md.includes('# Note A'));
+
+    const docNotes = await exportsService.exportNotesWordDoc(ownerA);
+    assert.ok(docNotes.includes('Sổ tay ghi chú cá nhân'));
+    assert.ok(docNotes.includes('Note A'));
+
+    const csvTasks = await exportsService.exportTasksCsv(ownerA);
+    assert.ok(csvTasks.startsWith('\uFEFF'));
+    assert.ok(csvTasks.includes('Morning Focus'));
+
+    const reportDoc = await exportsService.exportProductivityReportDoc(ownerA, 'week');
+    assert.ok(reportDoc.includes('Báo cáo năng suất cá nhân'));
+    assert.ok(reportDoc.includes('Morning Focus'));
+
+    const ics = await exportsService.exportCalendarIcs(ownerA);
+    assert.ok(ics.includes('BEGIN:VCALENDAR'));
+    assert.ok(ics.includes('SUMMARY:Morning Focus'));
+
+    // EN-06: Notification preferences & idempotent reminder dispatch
+    const sentNotifications = [];
+    const remindersService = new RemindersService(pool, {
+      async sendSupportNotification(to, subject, body) {
+        sentNotifications.push({ to, subject, body });
+      },
+    });
+    const prefs = await remindersService.updatePreferences(ownerA, {
+      dailyDigestEnabled: true,
+      dailyDigestHourVn: 7,
+      taskReminderMinutes: 30,
+      taskDueReminderMinutes: 15,
+    });
+    assert.equal(prefs.dailyDigestEnabled, true);
+    assert.equal(prefs.taskReminderMinutes, 30);
+    assert.equal(prefs.taskDueReminderMinutes, 15);
+
+    const dispatch1 = await remindersService.dispatchDueReminders(
+      new Date('2026-11-26T08:45:00+07:00'),
+    );
+    assert.equal(dispatch1.remindersSent >= 1, true);
+    const countAfter1 = sentNotifications.length;
+    const dispatch2 = await remindersService.dispatchDueReminders(
+      new Date('2026-11-26T08:46:00+07:00'),
+    );
+    assert.equal(dispatch2.remindersSent, 0);
+    assert.equal(sentNotifications.length, countAfter1);
+
+    // Pre-deadline reminder fires for incomplete task within 15m of end_time, but skips DONE tasks
+    await service.createTask(ownerA, {
+      title: 'Deadline Watch Task',
+      scheduledDate: '2026-11-27',
+      startTime: '14:00',
+      endTime: '16:00',
+      progress: 'IN_PROGRESS',
+    });
+    await service.createTask(ownerA, {
+      title: 'Already Done Task',
+      scheduledDate: '2026-11-27',
+      startTime: '14:00',
+      endTime: '16:00',
+      progress: 'DONE',
+    });
+    const dueDispatch = await remindersService.dispatchDueReminders(
+      new Date('2026-11-27T15:50:00+07:00'),
+    );
+    assert.equal(dueDispatch.dueRemindersSent >= 1, true);
+    assert.ok(
+      sentNotifications.some((n) => n.subject.includes('Sắp hết hạn: Deadline Watch Task')),
+    );
+    assert.equal(
+      sentNotifications.some((n) => n.subject.includes('Sắp hết hạn: Already Done Task')),
+      false,
+    );
+
+    // Focus session start + elapsed update without requiring a taskId
+    const started = await insightsService.startFocusSession(
+      ownerA,
+      null,
+      new Date('2026-11-28T10:00:00+07:00'),
+    );
+    assert.ok(started);
+    assert.equal(started.durationSeconds, 0);
+    const updatedFocus = await insightsService.updateFocusSession(
+      ownerA,
+      started.id,
+      180,
+      task1.id,
+      new Date('2026-11-28T10:03:00+07:00'),
+    );
+    assert.equal(updatedFocus?.durationSeconds, 180);
+    assert.equal(updatedFocus?.durationMinutes, 3);
+    const summaryAfterStart = await insightsService.getInsights(
+      ownerA,
+      'week',
+      new Date('2026-11-28T12:00:00+07:00'),
+    );
+    assert.equal(summaryAfterStart.totalFocusMinutes, 28);
   } finally {
     await pool.end();
   }

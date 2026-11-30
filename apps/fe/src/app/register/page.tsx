@@ -35,7 +35,7 @@ export default function RegisterPage() {
         <div>
           <label
             htmlFor="email"
-            className="mb-1.5 block text-sm font-medium text-slate-700"
+            className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300"
           >
             Email
           </label>
@@ -51,7 +51,7 @@ export default function RegisterPage() {
               placeholder="ban@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 bg-[var(--surface-input)] py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
         </div>
@@ -59,7 +59,7 @@ export default function RegisterPage() {
         <div>
           <label
             htmlFor="password"
-            className="mb-1.5 block text-sm font-medium text-slate-700"
+            className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300"
           >
             Mật khẩu (tối thiểu 8 ký tự)
           </label>
@@ -76,7 +76,7 @@ export default function RegisterPage() {
               placeholder="Tối thiểu 8 ký tự"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 bg-[var(--surface-input)] py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
         </div>
@@ -96,8 +96,8 @@ export default function RegisterPage() {
           role="status"
           className={`mt-4 flex items-start gap-2.5 rounded-lg border p-3 text-sm ${
             outcome.kind === 'registered'
-              ? 'border-blue-200 bg-blue-50 text-blue-900'
-              : 'border-rose-200 bg-rose-50 text-rose-900'
+              ? 'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-200'
+              : 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-900/60 dark:bg-rose-950/60 dark:text-rose-200'
           }`}
         >
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
@@ -105,8 +105,8 @@ export default function RegisterPage() {
         </div>
       )}
 
-      <nav className="mt-6 border-t border-slate-200 pt-4 text-sm text-slate-600">
-        <Link href="/login" className="font-medium text-blue-600 hover:text-blue-700">
+      <nav className="mt-6 border-t border-slate-200 pt-4 text-sm text-slate-600 dark:border-slate-800 dark:text-slate-400">
+        <Link href="/login" className="font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">
           Đã có tài khoản? Đăng nhập
         </Link>
       </nav>

@@ -1,0 +1,5 @@
+ALTER TABLE task_series
+  ADD COLUMN IF NOT EXISTS recurrence_type TEXT NOT NULL DEFAULT 'WEEKLY'
+    CHECK (recurrence_type IN ('DAILY', 'WEEKDAYS', 'WEEKLY', 'MONTHLY')),
+  ADD COLUMN IF NOT EXISTS until_date DATE,
+  ADD COLUMN IF NOT EXISTS occurrence_count INTEGER;

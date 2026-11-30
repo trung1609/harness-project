@@ -1,8 +1,10 @@
+import type { TagsRepository } from '../tags/tags.repository.js';
 import {
   computeTaskStatus,
   validateSameDaySlot,
   validateScheduledDate,
 } from '../tasks/task-status.js';
+import type { TasksRepository } from '../tasks/tasks.repository.js';
 import type { TaskView } from '../tasks/tasks.service.js';
 import type {
   SchedulingRepository,
@@ -10,9 +12,10 @@ import type {
   SeriesEditScope,
 } from './scheduling.repository.js';
 import {
-  generateWeeklyMonthDates,
+  generateRecurrenceDates,
   monthStartOf,
   resolveTimetableWeekRange,
+  type RecurrenceType,
 } from './vietnam-dates.js';
 
 function toTaskView(
@@ -35,7 +38,11 @@ function toTaskView(
  * Application service for weekly recurring series and timetable week queries.
  */
 export class SchedulingService {
-  constructor(private readonly scheduling: SchedulingRepository) {}
+  constructor(
+    private readonly scheduling: SchedulingRepository,
+    private readonly tagsRepo?: TagsRepository,
+    private readonly tasksRepo?: TasksRepository,
+  ) {}
 
   async createWeeklySeries(
     ownerId: string,
@@ -45,13 +52,21 @@ export class SchedulingService {
       startTime: string;
       endTime: string;
       progress?: 'TODO' | 'IN_PROGRESS' | 'DONE';
+      recurrenceType?: RecurrenceType;
+      untilDate?: string;
+      occurrenceCount?: number;
     },
     now: Date = new Date(),
   ): Promise<{ seriesId: string; occurrences: TaskView[] }> {
     const startDate = validateScheduledDate(input.scheduledDate);
     const slot = validateSameDaySlot(input.startTime, input.endTime);
     const seriesMonth = monthStartOf(startDate);
-    const dates = generateWeeklyMonthDates(startDate);
+    const recurrenceType = input.recurrenceType ?? 'WEEKLY';
+    const dates = generateRecurrenceDates(startDate, {
+      recurrenceType,
+      untilDate: input.untilDate,
+      occurrenceCount: input.occurrenceCount,
+    });
 
     const created = await this.scheduling.createWeeklySeries(
       ownerId,
@@ -63,6 +78,9 @@ export class SchedulingService {
         endTime: slot.endTime,
         progress: input.progress,
         completedAt: input.progress === 'DONE' ? now : null,
+        recurrenceType,
+        untilDate: input.untilDate ?? null,
+        occurrenceCount: input.occurrenceCount ?? null,
       },
     );
 
@@ -88,9 +106,22 @@ export class SchedulingService {
       range.weekStart,
       range.weekEnd,
     );
+    const taskIds = tasks.map((t) => t.id);
+    const [tagsByTask, subtasksByTask] = await Promise.all([
+      this.tagsRepo && tasks.length > 0
+        ? this.tagsRepo.listTagsForTaskIds(ownerId, taskIds)
+        : Promise.resolve(new Map()),
+      this.tasksRepo && tasks.length > 0
+        ? this.tasksRepo.listSubtasksForTaskIds(ownerId, taskIds)
+        : Promise.resolve(new Map()),
+    ]);
     return {
       ...range,
-      tasks: tasks.map((t) => toTaskView(t, now)),
+      tasks: tasks.map((t) => ({
+        ...toTaskView(t, now),
+        tags: tagsByTask.get(t.id) ?? [],
+        subtasks: subtasksByTask.get(t.id) ?? [],
+      })),
     };
   }
 

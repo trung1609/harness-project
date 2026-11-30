@@ -42,7 +42,7 @@ export default function ForgotPasswordPage() {
         <div>
           <label
             htmlFor="forgot-email"
-            className="mb-1.5 block text-sm font-medium text-slate-700"
+            className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300"
           >
             Email tài khoản
           </label>
@@ -58,7 +58,7 @@ export default function ForgotPasswordPage() {
               placeholder="ban@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 bg-[var(--surface-input)] py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
         </div>
@@ -76,9 +76,9 @@ export default function ForgotPasswordPage() {
       {sent && (
         <div
           role="status"
-          className="mt-4 flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"
+          className="mt-4 flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-200"
         >
-          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" strokeWidth={1.75} />
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" strokeWidth={1.75} />
           <p>
             Nếu tài khoản tồn tại và đang hoạt động, liên kết đặt lại mật khẩu (hiệu lực 30 phút) đã được gửi tới email của bạn.
           </p>
@@ -88,15 +88,15 @@ export default function ForgotPasswordPage() {
       {errorMsg && (
         <div
           role="alert"
-          className="mt-4 flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"
+          className="mt-4 flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/60 dark:text-rose-200"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" strokeWidth={1.75} />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" strokeWidth={1.75} />
           <p>{errorMsg}</p>
         </div>
       )}
 
-      <nav className="mt-6 border-t border-slate-200 pt-4 text-sm">
-        <Link href="/login" className="font-medium text-blue-600 hover:text-blue-700">
+      <nav className="mt-6 border-t border-slate-200 pt-4 text-sm dark:border-slate-800">
+        <Link href="/login" className="font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">
           Quay lại trang đăng nhập
         </Link>
       </nav>

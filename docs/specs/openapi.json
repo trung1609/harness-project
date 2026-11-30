@@ -4259,6 +4259,426 @@
           }
         }
       }
+    },
+    "/notes/{noteId}/tasks": {
+      "get": {
+        "operationId": "listNoteBacklinkTasks",
+        "summary": "List tasks linked to an owned note",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Linked tasks"
+          }
+        }
+      }
+    },
+    "/notes/{noteId}/revisions": {
+      "get": {
+        "operationId": "listNoteRevisions",
+        "summary": "List up to 10 recent revisions of an owned note",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Note revisions"
+          }
+        }
+      }
+    },
+    "/notes/{noteId}/revisions/{revisionId}/restore": {
+      "post": {
+        "operationId": "restoreNoteRevision",
+        "summary": "Restore an owned note to a saved revision",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Restored note"
+          }
+        }
+      }
+    },
+    "/notes/{noteId}/tags/{tagId}": {
+      "put": {
+        "operationId": "attachTagToNote",
+        "summary": "Attach an owned tag to an owned note",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "detachTagFromNote",
+        "summary": "Detach a tag from an owned note",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/tags": {
+      "get": {
+        "operationId": "listTags",
+        "summary": "List owned tags",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tags list"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createTag",
+        "summary": "Create an owned tag",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created tag"
+          }
+        }
+      }
+    },
+    "/tags/{tagId}": {
+      "patch": {
+        "operationId": "updateTag",
+        "summary": "Update an owned tag",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated tag"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteTag",
+        "summary": "Delete an owned tag",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/tasks/archived": {
+      "get": {
+        "operationId": "listArchivedTasks",
+        "summary": "List soft-deleted tasks retained for 30 days",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Archived tasks"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/restore": {
+      "post": {
+        "operationId": "restoreTask",
+        "summary": "Restore a soft-deleted task from the 30-day archive",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Restored task"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/permanent": {
+      "delete": {
+        "operationId": "permanentlyDeleteTask",
+        "summary": "Permanently delete an archived task",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/tags/{tagId}": {
+      "put": {
+        "operationId": "attachTagToTask",
+        "summary": "Attach an owned tag to an owned task",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "detachTagFromTask",
+        "summary": "Detach a tag from an owned task",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/subtasks": {
+      "post": {
+        "operationId": "createTaskSubtask",
+        "summary": "Add a subtask checklist item to an owned task",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created subtask"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/subtasks/{subtaskId}": {
+      "patch": {
+        "operationId": "updateTaskSubtask",
+        "summary": "Update or toggle a task subtask",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated subtask"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteTaskSubtask",
+        "summary": "Delete a task subtask",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/focus-sessions/start": {
+      "post": {
+        "operationId": "startFocusSession",
+        "summary": "Start a Pomodoro focus session recording start timestamp",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Started focus session"
+          }
+        }
+      }
+    },
+    "/focus-sessions/{sessionId}": {
+      "patch": {
+        "operationId": "updateFocusSession",
+        "summary": "Update elapsed focus duration in seconds for an active session",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated focus session"
+          }
+        }
+      }
+    },
+    "/tasks/{taskId}/focus-sessions": {
+      "post": {
+        "operationId": "recordFocusSession",
+        "summary": "Record a completed focus timer session for an owned task",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Recorded focus session"
+          }
+        }
+      }
+    },
+    "/insights": {
+      "get": {
+        "operationId": "getPersonalInsights",
+        "summary": "Get personal productivity insights for week or month",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Insights summary"
+          }
+        }
+      }
+    },
+    "/exports/notes": {
+      "get": {
+        "operationId": "exportNotes",
+        "summary": "Export owned notes as Word (.doc), Markdown, or JSON",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Notes export"
+          }
+        }
+      }
+    },
+    "/exports/tasks": {
+      "get": {
+        "operationId": "exportTasksCsv",
+        "summary": "Export owned tasks as Excel-ready CSV with UTF-8 BOM",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tasks CSV export"
+          }
+        }
+      }
+    },
+    "/exports/report": {
+      "get": {
+        "operationId": "exportProductivityReport",
+        "summary": "Export productivity summary and task report as Word (.doc)",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Productivity report export"
+          }
+        }
+      }
+    },
+    "/exports/calendar.ics": {
+      "get": {
+        "operationId": "exportCalendarIcs",
+        "summary": "Export owned tasks as iCalendar (.ics)",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "iCalendar export"
+          }
+        }
+      }
+    },
+    "/accounts/me/notification-preferences": {
+      "get": {
+        "operationId": "getNotificationPreferences",
+        "summary": "Get email reminder and daily digest preferences",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Notification preferences"
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateNotificationPreferences",
+        "summary": "Update email reminder and daily digest preferences",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated preferences"
+          }
+        }
+      }
     }
   },
   "components": {

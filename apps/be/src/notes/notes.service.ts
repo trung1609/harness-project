@@ -2,7 +2,35 @@ import {
   parsePagination,
   type PaginatedResult,
 } from '../lists/pagination.js';
-import type { NoteRecord, NotesRepository } from './notes.repository.js';
+import type { TagRecord, TagsRepository } from '../tags/tags.repository.js';
+import {
+  computeTaskStatus,
+  type TaskDisplayStatus,
+  type TaskProgress,
+} from '../tasks/task-status.js';
+import type {
+  NoteRecord,
+  NoteRevisionRecord,
+  NotesRepository,
+} from './notes.repository.js';
+
+export interface NoteView extends NoteRecord {
+  tags?: TagRecord[];
+}
+
+export interface NoteBacklinkTaskView {
+  id: string;
+  ownerId: string;
+  seriesId: string | null;
+  title: string;
+  scheduledDate: string;
+  startTime: string;
+  endTime: string;
+  progress: TaskProgress;
+  displayStatus: TaskDisplayStatus;
+  lateDays: number;
+  completedAt: Date | null;
+}
 
 export class ResourceNotFoundError extends Error {
   constructor(resource: string) {
@@ -17,35 +45,56 @@ const ARCHIVE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
  * Application service for owned notes CRUD, 30-day archive/restore, and paginated listing.
  */
 export class NotesService {
-  constructor(private readonly notes: NotesRepository) {}
+  constructor(
+    private readonly notes: NotesRepository,
+    private readonly tagsRepo?: TagsRepository,
+  ) {}
+
+  private async attachTags(ownerId: string, items: NoteRecord[]): Promise<NoteView[]> {
+    if (!this.tagsRepo || items.length === 0) {
+      return items.map((item) => ({ ...item, tags: [] }));
+    }
+    const tagsByNote = await this.tagsRepo.listTagsForNoteIds(
+      ownerId,
+      items.map((n) => n.id),
+    );
+    return items.map((item) => ({
+      ...item,
+      tags: tagsByNote.get(item.id) ?? [],
+    }));
+  }
 
   async createNote(
     ownerId: string,
     input: { title: string; body: string; startsAt: Date },
-  ): Promise<NoteRecord> {
-    return this.notes.create(ownerId, input);
+  ): Promise<NoteView> {
+    const created = await this.notes.create(ownerId, input);
+    return { ...created, tags: [] };
   }
 
-  async getNote(ownerId: string, noteId: string): Promise<NoteRecord> {
+  async getNote(ownerId: string, noteId: string): Promise<NoteView> {
     const note = await this.notes.findOwnedById(ownerId, noteId);
     if (!note) {
       throw new ResourceNotFoundError('Note');
     }
-    return note;
+    const [withTags] = await this.attachTags(ownerId, [note]);
+    return withTags;
   }
 
   async listNotes(
     ownerId: string,
     rawPage?: unknown,
     rawPageSize?: unknown,
-  ): Promise<PaginatedResult<NoteRecord>> {
+    filters?: { q?: string; tagId?: string },
+  ): Promise<PaginatedResult<NoteView>> {
     const pagination = parsePagination(rawPage, rawPageSize);
     const { items, totalItems } = await this.notes.listOwned(
       ownerId,
       pagination,
+      filters,
     );
     return {
-      items,
+      items: await this.attachTags(ownerId, items),
       page: pagination.page,
       pageSize: pagination.pageSize,
       totalItems,
@@ -55,13 +104,35 @@ export class NotesService {
   async updateNote(
     ownerId: string,
     noteId: string,
-    patch: { title?: string; body?: string; startsAt?: Date },
-  ): Promise<NoteRecord> {
+    patch: { title?: string; body?: string; startsAt?: Date; isPinned?: boolean },
+  ): Promise<NoteView> {
     const updated = await this.notes.updateOwned(ownerId, noteId, patch);
     if (!updated) {
       throw new ResourceNotFoundError('Note');
     }
-    return updated;
+    const [withTags] = await this.attachTags(ownerId, [updated]);
+    return withTags;
+  }
+
+  async attachTag(ownerId: string, noteId: string, tagId: string): Promise<void> {
+    if (!this.tagsRepo) {
+      throw new ResourceNotFoundError('Tag');
+    }
+    const note = await this.notes.findOwnedById(ownerId, noteId);
+    if (!note) throw new ResourceNotFoundError('Note');
+    const tag = await this.tagsRepo.findOwnedById(ownerId, tagId);
+    if (!tag) throw new ResourceNotFoundError('Tag');
+    await this.tagsRepo.attachToNote(ownerId, noteId, tagId);
+  }
+
+  async detachTag(ownerId: string, noteId: string, tagId: string): Promise<void> {
+    if (!this.tagsRepo) {
+      throw new ResourceNotFoundError('Tag');
+    }
+    const note = await this.notes.findOwnedById(ownerId, noteId);
+    if (!note) throw new ResourceNotFoundError('Note');
+    const removed = await this.tagsRepo.detachFromNote(ownerId, noteId, tagId);
+    if (!removed) throw new ResourceNotFoundError('NoteTag');
   }
 
   async deleteNote(
@@ -113,5 +184,57 @@ export class NotesService {
   async purgeExpiredNotes(now: Date = new Date()): Promise<number> {
     const cutoff = new Date(now.getTime() - ARCHIVE_RETENTION_MS);
     return this.notes.purgeExpiredArchived(cutoff);
+  }
+
+  async listLinkedTasks(
+    ownerId: string,
+    noteId: string,
+    rawPage?: unknown,
+    rawPageSize?: unknown,
+    now: Date = new Date(),
+  ): Promise<PaginatedResult<NoteBacklinkTaskView>> {
+    const note = await this.notes.findOwnedById(ownerId, noteId);
+    if (!note) {
+      throw new ResourceNotFoundError('Note');
+    }
+    const pagination = parsePagination(rawPage, rawPageSize);
+    const { items, totalItems } = await this.notes.listLinkedTasks(
+      ownerId,
+      noteId,
+      pagination,
+    );
+    return {
+      items: items.map((task) => ({
+        ...task,
+        ...computeTaskStatus(task, now),
+      })),
+      page: pagination.page,
+      pageSize: pagination.pageSize,
+      totalItems,
+    };
+  }
+
+  async listRevisions(
+    ownerId: string,
+    noteId: string,
+  ): Promise<NoteRevisionRecord[]> {
+    const note = await this.notes.findOwnedById(ownerId, noteId);
+    if (!note) throw new ResourceNotFoundError('Note');
+    return this.notes.listRevisions(ownerId, noteId);
+  }
+
+  async restoreRevision(
+    ownerId: string,
+    noteId: string,
+    revisionId: string,
+  ): Promise<NoteView> {
+    const note = await this.notes.findOwnedById(ownerId, noteId);
+    if (!note) throw new ResourceNotFoundError('Note');
+    const rev = await this.notes.findRevisionById(ownerId, noteId, revisionId);
+    if (!rev) throw new ResourceNotFoundError('NoteRevision');
+    return this.updateNote(ownerId, noteId, {
+      title: rev.title,
+      body: rev.body,
+    });
   }
 }

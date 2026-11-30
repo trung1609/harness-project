@@ -51,7 +51,7 @@ export default function LoginPage() {
         <div>
           <label
             htmlFor="email"
-            className="mb-1.5 block text-sm font-medium text-slate-700"
+            className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300"
           >
             Email
           </label>
@@ -67,7 +67,7 @@ export default function LoginPage() {
               placeholder="ban@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 bg-[var(--surface-input)] py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
         </div>
@@ -76,13 +76,13 @@ export default function LoginPage() {
           <div className="mb-1.5 flex items-center justify-between">
             <label
               htmlFor="password"
-              className="block text-sm font-medium text-slate-700"
+              className="block text-sm font-medium text-slate-700 dark:text-slate-300"
             >
               Mật khẩu
             </label>
             <Link
               href="/forgot-password"
-              className="text-xs font-medium text-blue-600 hover:text-blue-700"
+              className="text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
             >
               Quên mật khẩu?
             </Link>
@@ -99,7 +99,7 @@ export default function LoginPage() {
               placeholder="••••••••"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 bg-[var(--surface-input)] py-2 pr-3 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
           </div>
         </div>
@@ -117,9 +117,9 @@ export default function LoginPage() {
       {outcome && 'message' in outcome && (
         <div
           role="status"
-          className="mt-4 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700"
+          className="mt-4 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
         >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" strokeWidth={1.75} />
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
           <div className="space-y-2">
             <p>{outcome.message}</p>
             {outcome.kind === 'pending_account' && (
@@ -127,7 +127,7 @@ export default function LoginPage() {
                 type="button"
                 onClick={handleResend}
                 disabled={submitting}
-                className="inline-flex items-center gap-1.5 font-medium text-blue-600 hover:text-blue-700"
+                className="inline-flex items-center gap-1.5 font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
               >
                 <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
                 Gửi lại email kích hoạt
@@ -136,7 +136,7 @@ export default function LoginPage() {
             {outcome.kind === 'locked_account' && (
               <Link
                 href={outcome.unlockPath}
-                className="inline-flex items-center gap-1.5 font-medium text-blue-600 hover:text-blue-700"
+                className="inline-flex items-center gap-1.5 font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
               >
                 <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.75} />
                 Yêu cầu mở khóa tài khoản
@@ -146,11 +146,11 @@ export default function LoginPage() {
         </div>
       )}
 
-      <nav className="mt-6 flex items-center justify-between border-t border-slate-200 pt-4 text-sm text-slate-600">
-        <Link href="/register" className="font-medium text-blue-600 hover:text-blue-700">
+      <nav className="mt-6 flex items-center justify-between border-t border-slate-200 pt-4 text-sm text-slate-600 dark:border-slate-800 dark:text-slate-400">
+        <Link href="/register" className="font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">
           Chưa có tài khoản? Đăng ký
         </Link>
-        <Link href="/unlock" className="hover:text-slate-900">
+        <Link href="/unlock" className="hover:text-slate-900 dark:hover:text-slate-200">
           Mở khóa
         </Link>
       </nav>

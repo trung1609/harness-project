@@ -14,6 +14,7 @@ import { NestFactory, Reflector } from '@nestjs/core';
 import type { Redis } from 'ioredis';
 import type { Pool } from 'pg';
 import { AccountsRepository } from './accounts/accounts.repository.js';
+import { AccountNotificationsController } from './accounts/account-notifications.controller.js';
 import { AdminUsersController } from './accounts/admin-users.controller.js';
 import { ActivationService } from './auth/activation.service.js';
 import {
@@ -37,8 +38,13 @@ import {
   SupportMailerService,
   type SupportMailSender,
 } from './mail/support-mail.service.js';
+import { RemindersService } from './mail/reminders.service.js';
 import type { CloudinaryAdapter } from './media/cloudinary.adapter.js';
 import { CloudinaryHttpAdapter } from './media/cloudinary-http.adapter.js';
+import { ExportsController } from './exports/exports.controller.js';
+import { ExportsService } from './exports/exports.service.js';
+import { InsightsController } from './insights/insights.controller.js';
+import { InsightsService } from './insights/insights.service.js';
 import { NotesController } from './notes/notes.controller.js';
 import { NotesRepository } from './notes/notes.repository.js';
 import { NotesService } from './notes/notes.service.js';
@@ -54,6 +60,9 @@ import {
 import { SupportController } from './support/support.controller.js';
 import { SupportRepository } from './support/support.repository.js';
 import { SupportService } from './support/support.service.js';
+import { TagsController } from './tags/tags.controller.js';
+import { TagsRepository } from './tags/tags.repository.js';
+import { TagsService } from './tags/tags.service.js';
 import { TasksController } from './tasks/tasks.controller.js';
 import { TasksRepository } from './tasks/tasks.repository.js';
 import { TasksService } from './tasks/tasks.service.js';
@@ -105,6 +114,7 @@ class AppModule implements OnModuleDestroy {
       process.env.APP_BASE_URL?.trim() || 'http://localhost:3000';
 
     const accountsRepo = new AccountsRepository(pool);
+    const tagsRepo = new TagsRepository(pool);
     const notesRepo = new NotesRepository(pool);
     const tasksRepo = new TasksRepository(pool);
     const schedulingRepo = new SchedulingRepository(pool);
@@ -170,9 +180,16 @@ class AppModule implements OnModuleDestroy {
       (token) => `${appBaseUrl}/unlock?token=${encodeURIComponent(token)}`,
     );
 
-    const notesService = new NotesService(notesRepo);
-    const tasksService = new TasksService(tasksRepo, notesRepo);
-    const schedulingService = new SchedulingService(schedulingRepo);
+    const tagsService = new TagsService(tagsRepo);
+    const notesService = new NotesService(notesRepo, tagsRepo);
+    const tasksService = new TasksService(tasksRepo, notesRepo, tagsRepo);
+    const schedulingService = new SchedulingService(
+      schedulingRepo,
+      tagsRepo,
+      tasksRepo,
+    );
+    const insightsService = new InsightsService(pool);
+    const exportsService = new ExportsService(pool);
 
     const supportMailSender: SupportMailSender = smtpSender ?? {
       async sendSupportNotification(to, subject) {
@@ -180,6 +197,7 @@ class AppModule implements OnModuleDestroy {
       },
     };
     const supportMailer = new SupportMailerService(pool, supportMailSender);
+    const remindersService = new RemindersService(pool, supportMailSender);
     const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
     const cloudApiKey = process.env.CLOUDINARY_API_KEY?.trim();
     const cloudApiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
@@ -220,6 +238,10 @@ class AppModule implements OnModuleDestroy {
         SchedulingController,
         SupportController,
         AdminUsersController,
+        AccountNotificationsController,
+        TagsController,
+        InsightsController,
+        ExportsController,
       ],
       providers: [
         { provide: 'PG_POOL', useValue: pool },
@@ -232,9 +254,13 @@ class AppModule implements OnModuleDestroy {
         { provide: ActivationService, useValue: activationService },
         { provide: AccountRecoveryService, useValue: recoveryService },
         { provide: SessionService, useValue: sessionService },
+        { provide: TagsService, useValue: tagsService },
         { provide: NotesService, useValue: notesService },
         { provide: TasksService, useValue: tasksService },
         { provide: SchedulingService, useValue: schedulingService },
+        { provide: InsightsService, useValue: insightsService },
+        { provide: ExportsService, useValue: exportsService },
+        { provide: RemindersService, useValue: remindersService },
         { provide: SupportService, useValue: supportService },
         { provide: AuthGuard, useValue: new AuthGuard(sessionService) },
         { provide: CsrfGuard, useValue: new CsrfGuard(csrfSecret) },

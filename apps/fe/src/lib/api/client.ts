@@ -141,3 +141,48 @@ export async function apiFetch<T>(
 
   return (await response.json()) as T;
 }
+
+/**
+ * Downloads a file from /api/v1 with session refresh retry on 401 and clear errors.
+ */
+export async function apiDownload(
+  path: string,
+  fallbackFilename: string,
+): Promise<void> {
+  const baseUrl = '/api/v1';
+  let response = await fetch(`${baseUrl}${path}`, {
+    method: 'GET',
+    credentials: 'include',
+  });
+
+  if (response.status === 401) {
+    const refreshed = await runSingleFlightRefresh(fetch, baseUrl);
+    if (refreshed) {
+      response = await fetch(`${baseUrl}${path}`, {
+        method: 'GET',
+        credentials: 'include',
+      });
+    }
+  }
+
+  if (!response.ok) {
+    if (response.status === 404) {
+      throw new ApiError(
+        404,
+        'NOT_FOUND',
+        'API xuất file chưa được nạp (cần khởi động lại server backend dev:api).',
+      );
+    }
+    throw await parseErrorResponse(response);
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = fallbackFilename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}

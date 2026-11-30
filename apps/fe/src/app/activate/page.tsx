@@ -55,7 +55,7 @@ function ActivateContent() {
           {submitting ? 'Đang kích hoạt...' : 'Xác nhận kích hoạt'}
         </button>
       ) : (
-        <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
+        <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
           Thiếu mã kích hoạt trong liên kết.
         </p>
       )}
@@ -63,21 +63,21 @@ function ActivateContent() {
       {outcome && 'message' in outcome && (
         <p
           role="status"
-          className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900"
+          className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-200"
         >
           {outcome.message}
         </p>
       )}
 
       {(outcome?.kind === 'activation_expired' || !token) && (
-        <form onSubmit={handleResend} className="mt-6 space-y-3 border-t border-slate-200 pt-5">
-          <h2 className="text-sm font-semibold text-slate-900">
+        <form onSubmit={handleResend} className="mt-6 space-y-3 border-t border-slate-200 pt-5 dark:border-slate-800">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             Gửi lại liên kết kích hoạt
           </h2>
           <div>
             <label
               htmlFor="resend-email"
-              className="mb-1.5 block text-sm font-medium text-slate-700"
+              className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300"
             >
               Email đã đăng ký
             </label>
@@ -93,14 +93,14 @@ function ActivateContent() {
                 placeholder="ban@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 bg-[var(--surface-input)] py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
           </div>
           <button
             type="submit"
             disabled={submitting}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-600 bg-white px-4 py-2 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-600 bg-[var(--surface-elevated)] px-4 py-2 text-sm font-medium text-blue-600 transition-colors hover:bg-blue-50 dark:border-blue-500 dark:bg-slate-800 dark:text-blue-400 dark:hover:bg-blue-950/60"
           >
             <RefreshCw className="h-4 w-4" strokeWidth={1.75} />
             Gửi lại email kích hoạt
@@ -108,8 +108,8 @@ function ActivateContent() {
         </form>
       )}
 
-      <nav className="mt-6 border-t border-slate-200 pt-4 text-sm">
-        <Link href="/login" className="font-medium text-blue-600 hover:text-blue-700">
+      <nav className="mt-6 border-t border-slate-200 pt-4 text-sm dark:border-slate-800">
+        <Link href="/login" className="font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">
           Quay lại trang đăng nhập
         </Link>
       </nav>
@@ -121,7 +121,7 @@ export default function ActivatePage() {
   return (
     <Suspense
       fallback={
-        <main className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600">
+        <main className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600 dark:bg-slate-950 dark:text-slate-300">
           Đang tải...
         </main>
       }

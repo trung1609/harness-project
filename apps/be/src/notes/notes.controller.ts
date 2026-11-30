@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -36,7 +37,10 @@ interface UpdateNoteBody {
   title?: unknown;
   body?: unknown;
   startsAt?: unknown;
+  isPinned?: unknown;
 }
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 function parseDateInput(value: unknown, fieldName: string): Date {
   if (typeof value !== 'string') {
@@ -63,12 +67,21 @@ export class NotesController {
     @Req() req: AuthenticatedRequest,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Query('q') q?: string,
+    @Query('tagId') tagId?: string,
   ) {
+    if (tagId && !UUID_REGEX.test(tagId)) {
+      throw new ValidationAppException('tagId must be a valid UUID');
+    }
     try {
       return await this.notesService.listNotes(
         req.auth!.account.id,
         page,
         pageSize,
+        {
+          q: q?.trim() || undefined,
+          tagId: tagId || undefined,
+        },
       );
     } catch (error: unknown) {
       if (error instanceof InvalidPaginationError) {
@@ -120,6 +133,31 @@ export class NotesController {
     }
   }
 
+  @Get(':noteId/tasks')
+  async listLinkedTasks(
+    @Req() req: AuthenticatedRequest,
+    @Param('noteId') noteId: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    try {
+      return await this.notesService.listLinkedTasks(
+        req.auth!.account.id,
+        noteId,
+        page,
+        pageSize,
+      );
+    } catch (error: unknown) {
+      if (error instanceof ResourceNotFoundError) {
+        throw new NotFoundAppException(error.message);
+      }
+      if (error instanceof InvalidPaginationError) {
+        throw new ValidationAppException(error.message);
+      }
+      throw error;
+    }
+  }
+
   @Get(':noteId')
   async getOne(
     @Req() req: AuthenticatedRequest,
@@ -141,7 +179,12 @@ export class NotesController {
     @Param('noteId') noteId: string,
     @Body() body: UpdateNoteBody,
   ) {
-    const patch: { title?: string; body?: string; startsAt?: Date } = {};
+    const patch: {
+      title?: string;
+      body?: string;
+      startsAt?: Date;
+      isPinned?: boolean;
+    } = {};
     if (body?.title !== undefined) {
       if (typeof body.title !== 'string' || !body.title.trim()) {
         throw new ValidationAppException('title must be non-empty');
@@ -157,6 +200,12 @@ export class NotesController {
     if (body?.startsAt !== undefined) {
       patch.startsAt = parseDateInput(body.startsAt, 'startsAt');
     }
+    if (body?.isPinned !== undefined) {
+      if (typeof body.isPinned !== 'boolean') {
+        throw new ValidationAppException('isPinned must be a boolean');
+      }
+      patch.isPinned = body.isPinned;
+    }
 
     try {
       return await this.notesService.updateNote(
@@ -164,6 +213,80 @@ export class NotesController {
         noteId,
         patch,
       );
+    } catch (error: unknown) {
+      if (error instanceof ResourceNotFoundError) {
+        throw new NotFoundAppException(error.message);
+      }
+      throw error;
+    }
+  }
+
+  @Get(':noteId/revisions')
+  async listRevisions(
+    @Req() req: AuthenticatedRequest,
+    @Param('noteId') noteId: string,
+  ) {
+    try {
+      const items = await this.notesService.listRevisions(
+        req.auth!.account.id,
+        noteId,
+      );
+      return { items };
+    } catch (error: unknown) {
+      if (error instanceof ResourceNotFoundError) {
+        throw new NotFoundAppException(error.message);
+      }
+      throw error;
+    }
+  }
+
+  @Post(':noteId/revisions/:revisionId/restore')
+  @HttpCode(HttpStatus.OK)
+  async restoreRevision(
+    @Req() req: AuthenticatedRequest,
+    @Param('noteId') noteId: string,
+    @Param('revisionId') revisionId: string,
+  ) {
+    try {
+      return await this.notesService.restoreRevision(
+        req.auth!.account.id,
+        noteId,
+        revisionId,
+      );
+    } catch (error: unknown) {
+      if (error instanceof ResourceNotFoundError) {
+        throw new NotFoundAppException(error.message);
+      }
+      throw error;
+    }
+  }
+
+  @Put(':noteId/tags/:tagId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async attachTag(
+    @Req() req: AuthenticatedRequest,
+    @Param('noteId') noteId: string,
+    @Param('tagId') tagId: string,
+  ): Promise<void> {
+    try {
+      await this.notesService.attachTag(req.auth!.account.id, noteId, tagId);
+    } catch (error: unknown) {
+      if (error instanceof ResourceNotFoundError) {
+        throw new NotFoundAppException(error.message);
+      }
+      throw error;
+    }
+  }
+
+  @Delete(':noteId/tags/:tagId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async detachTag(
+    @Req() req: AuthenticatedRequest,
+    @Param('noteId') noteId: string,
+    @Param('tagId') tagId: string,
+  ): Promise<void> {
+    try {
+      await this.notesService.detachTag(req.auth!.account.id, noteId, tagId);
     } catch (error: unknown) {
       if (error instanceof ResourceNotFoundError) {
         throw new NotFoundAppException(error.message);

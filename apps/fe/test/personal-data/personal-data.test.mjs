@@ -116,4 +116,35 @@ test('AC-01–03, AC-05–11, AC-16, AC-18: timetable week, status labels, serie
   await tasksApi.linkNote('task-1', 'note-1');
   const linkCall = calls.find((c) => c.url.endsWith('/tasks/task-1/notes/note-1'));
   assert.equal(linkCall.method, 'PUT');
+
+  await notesApi.listLinkedTasks('note-1');
+  const backlinkCall = calls.find((c) => c.url.includes('/notes/note-1/tasks'));
+  assert.equal(backlinkCall.method, 'GET');
+
+  // 5. EN-01 helpers: overlapping time blocks, HTML stripping, note outline & stats
+  const placed = helpersMod.layoutOverlappingTasks([
+    { id: 'a', startTime: '09:00:00', endTime: '11:00:00' },
+    { id: 'b', startTime: '10:00:00', endTime: '12:00:00' },
+    { id: 'c', startTime: '14:00:00', endTime: '15:00:00' },
+  ]);
+  assert.equal(placed.length, 3);
+  const blockA = placed.find((p) => p.task.id === 'a');
+  const blockB = placed.find((p) => p.task.id === 'b');
+  const blockC = placed.find((p) => p.task.id === 'c');
+  assert.equal(blockA.totalCols, 2);
+  assert.equal(blockB.totalCols, 2);
+  assert.notEqual(blockA.col, blockB.col);
+  assert.equal(blockC.totalCols, 1);
+
+  assert.equal(
+    helpersMod.stripHtmlPreview('<h2>Tiêu đề</h2><p>Nội dung &amp; chi tiết</p>'),
+    'Tiêu đề Nội dung & chi tiết',
+  );
+  const headings = helpersMod.extractNoteHeadings('<h1>Mục 1</h1><p>Text</p><h2>Mục 2</h2>');
+  assert.equal(headings.length, 2);
+  assert.equal(headings[0].level, 1);
+  assert.equal(headings[1].text, 'Mục 2');
+  const stats = helpersMod.computeNoteStats('<p>Một hai ba bốn năm</p>');
+  assert.equal(stats.words, 5);
+  assert.equal(stats.readingMinutes, 1);
 });

@@ -9,6 +9,12 @@ import {
   NotesService,
   ResourceNotFoundError,
 } from '../../dist/notes/notes.service.js';
+import {
+  TagAlreadyExistsError,
+  TagsRepository,
+} from '../../dist/tags/tags.repository.js';
+import { TagsService } from '../../dist/tags/tags.service.js';
+import { TasksRepository } from '../../dist/tasks/tasks.repository.js';
 
 const config = loadDatabaseConfig();
 
@@ -84,6 +90,90 @@ test('AC-04, AC-06, AC-07, AC-16, AC-18: owned notes CRUD, isolation, and pagina
     await service.deleteNote(ownerA, created.id, thirtyOneDaysAgo);
     const afterPurge = await service.listArchivedNotes(ownerA);
     assert.equal(afterPurge.totalItems, 0);
+
+    // Backlinks: listing tasks linked to a note respects ownership
+    const backlinkNote = await service.createNote(ownerA, {
+      title: 'Backlink Note',
+      body: 'Body',
+      startsAt: new Date('2026-11-26T09:00:00+07:00'),
+    });
+    const tasksRepo = new TasksRepository(pool);
+    const linkedTask = await tasksRepo.createStandalone(ownerA, {
+      title: 'Linked Task',
+      scheduledDate: '2026-11-26',
+      startTime: '09:00',
+      endTime: '10:00',
+    });
+    await tasksRepo.linkOwnedNote(ownerA, linkedTask.id, backlinkNote.id);
+
+    const backlinks = await service.listLinkedTasks(ownerA, backlinkNote.id);
+    assert.equal(backlinks.totalItems, 1);
+    assert.equal(backlinks.items[0].id, linkedTask.id);
+    assert.equal(backlinks.items[0].title, 'Linked Task');
+
+    await assert.rejects(
+      service.listLinkedTasks(ownerB, backlinkNote.id),
+      ResourceNotFoundError,
+    );
+
+    // EN-02: Tags, pinned notes sorting, and server-side q/tagId filtering
+    const tagsRepo = new TagsRepository(pool);
+    const tagsService = new TagsService(tagsRepo);
+    const taggedNotesService = new NotesService(new NotesRepository(pool), tagsRepo);
+
+    const tagWork = await tagsService.createTag(ownerA, { name: 'Công việc', color: 'blue' });
+    await assert.rejects(
+      tagsService.createTag(ownerA, { name: 'công việc', color: 'emerald' }),
+      TagAlreadyExistsError,
+    );
+
+    const n1 = await taggedNotesService.createNote(ownerA, {
+      title: 'Alpha Plan',
+      body: 'Roadmapping details',
+      startsAt: new Date('2026-11-26T09:00:00+07:00'),
+    });
+    const n2 = await taggedNotesService.createNote(ownerA, {
+      title: 'Beta Summary',
+      body: 'Sprint retrospective',
+      startsAt: new Date('2026-11-26T10:00:00+07:00'),
+    });
+    await taggedNotesService.updateNote(ownerA, n1.id, { isPinned: true });
+    await taggedNotesService.attachTag(ownerA, n1.id, tagWork.id);
+
+    const pinnedFirst = await taggedNotesService.listNotes(ownerA, 1, 10);
+    assert.equal(pinnedFirst.items[0].id, n1.id);
+    assert.equal(pinnedFirst.items[0].isPinned, true);
+    assert.equal(pinnedFirst.items[0].tags.length, 1);
+
+    const searched = await taggedNotesService.listNotes(ownerA, 1, 10, {
+      q: 'retrospective',
+    });
+    assert.equal(searched.totalItems, 1);
+    assert.equal(searched.items[0].id, n2.id);
+
+    const byTag = await taggedNotesService.listNotes(ownerA, 1, 10, {
+      tagId: tagWork.id,
+    });
+    assert.equal(byTag.totalItems, 1);
+    assert.equal(byTag.items[0].id, n1.id);
+
+    // EN-03: Note revisions snapshot and restore
+    await taggedNotesService.updateNote(ownerA, n2.id, {
+      title: 'Beta Summary v2',
+      body: 'Updated body v2',
+    });
+    const revisions = await taggedNotesService.listRevisions(ownerA, n2.id);
+    assert.equal(revisions.length, 1);
+    assert.equal(revisions[0].title, 'Beta Summary');
+    assert.equal(revisions[0].body, 'Sprint retrospective');
+
+    const restoredRev = await taggedNotesService.restoreRevision(
+      ownerA,
+      n2.id,
+      revisions[0].id,
+    );
+    assert.equal(restoredRev.title, 'Beta Summary');
+    assert.equal(restoredRev.body, 'Sprint retrospective');
   } finally {
     await pool.end();
   }

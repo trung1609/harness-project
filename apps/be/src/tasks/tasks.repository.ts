@@ -4,6 +4,16 @@ import type { PaginationParams } from '../lists/pagination.js';
 import type { NoteRecord } from '../notes/notes.repository.js';
 import type { TaskProgress } from './task-status.js';
 
+export interface TaskSubtaskRecord {
+  id: string;
+  ownerId: string;
+  taskId: string;
+  title: string;
+  isDone: boolean;
+  position: number;
+  createdAt: Date;
+}
+
 export interface TaskRecord {
   id: string;
   ownerId: string;
@@ -16,6 +26,7 @@ export interface TaskRecord {
   completedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  deletedAt?: Date | null;
 }
 
 interface TaskRow {
@@ -30,6 +41,7 @@ interface TaskRow {
   completed_at: Date | null;
   created_at: Date;
   updated_at: Date;
+  deleted_at?: Date | null;
 }
 
 interface NoteRow {
@@ -54,6 +66,7 @@ function mapTaskRow(row: TaskRow): TaskRecord {
     completedAt: row.completed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    deletedAt: row.deleted_at ?? null,
   };
 }
 
@@ -62,7 +75,7 @@ const TASK_SELECT = `
   TO_CHAR(scheduled_date, 'YYYY-MM-DD') AS scheduled_date,
   start_time::text AS start_time,
   end_time::text AS end_time,
-  progress, completed_at, created_at, updated_at
+  progress, completed_at, created_at, updated_at, deleted_at
 `;
 
 /**
@@ -107,7 +120,7 @@ export class TasksRepository {
     const result = await this.pool.query<TaskRow>(
       `SELECT ${TASK_SELECT}
        FROM tasks
-       WHERE owner_id = $1 AND id = $2`,
+       WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
       [ownerId, taskId],
     );
     return result.rows[0] ? mapTaskRow(result.rows[0]) : null;
@@ -116,20 +129,55 @@ export class TasksRepository {
   async listOwned(
     ownerId: string,
     pagination: PaginationParams,
+    filters?: {
+      q?: string;
+      tagId?: string;
+      progress?: TaskProgress;
+      dateFrom?: string;
+      dateTo?: string;
+    },
   ): Promise<{ items: TaskRecord[]; totalItems: number }> {
+    const conditions = ['t.owner_id = $1', 't.deleted_at IS NULL'];
+    const params: unknown[] = [ownerId];
+
+    if (filters?.q) {
+      params.push(`%${filters.q}%`);
+      conditions.push(`t.title ILIKE $${params.length}`);
+    }
+    if (filters?.progress) {
+      params.push(filters.progress);
+      conditions.push(`t.progress = $${params.length}`);
+    }
+    if (filters?.dateFrom) {
+      params.push(filters.dateFrom);
+      conditions.push(`t.scheduled_date >= $${params.length}::date`);
+    }
+    if (filters?.dateTo) {
+      params.push(filters.dateTo);
+      conditions.push(`t.scheduled_date <= $${params.length}::date`);
+    }
+    if (filters?.tagId) {
+      params.push(filters.tagId);
+      conditions.push(
+        `EXISTS (SELECT 1 FROM task_tags tt WHERE tt.owner_id = t.owner_id AND tt.task_id = t.id AND tt.tag_id = $${params.length})`,
+      );
+    }
+
+    const whereSql = conditions.join(' AND ');
     const countResult = await this.pool.query<{ total: string }>(
-      `SELECT COUNT(*)::text AS total FROM tasks WHERE owner_id = $1`,
-      [ownerId],
+      `SELECT COUNT(*)::text AS total FROM tasks t WHERE ${whereSql}`,
+      params,
     );
     const totalItems = Number(countResult.rows[0].total);
 
+    const rowsParams = [...params, pagination.limit, pagination.offset];
     const rowsResult = await this.pool.query<TaskRow>(
       `SELECT ${TASK_SELECT}
-       FROM tasks
-       WHERE owner_id = $1
-       ORDER BY scheduled_date ASC, start_time ASC, id ASC
-       LIMIT $2 OFFSET $3`,
-      [ownerId, pagination.limit, pagination.offset],
+       FROM tasks t
+       WHERE ${whereSql}
+       ORDER BY t.scheduled_date ASC, t.start_time ASC, t.id ASC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      rowsParams,
     );
 
     return {
@@ -155,7 +203,7 @@ export class TasksRepository {
            start_time = COALESCE($5::time, start_time),
            end_time = COALESCE($6::time, end_time),
            updated_at = NOW()
-       WHERE owner_id = $1 AND id = $2
+       WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL
        RETURNING ${TASK_SELECT}`,
       [
         ownerId,
@@ -183,17 +231,206 @@ export class TasksRepository {
              ELSE NULL
            END,
            updated_at = NOW()
-       WHERE owner_id = $1 AND id = $2
+       WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL
        RETURNING ${TASK_SELECT}`,
       [ownerId, taskId, progress, now],
     );
     return result.rows[0] ? mapTaskRow(result.rows[0]) : null;
   }
 
-  async deleteOwned(ownerId: string, taskId: string): Promise<boolean> {
+  /**
+   * Soft-deletes a task into the 30-day archive.
+   */
+  async deleteOwned(
+    ownerId: string,
+    taskId: string,
+    now: Date = new Date(),
+  ): Promise<boolean> {
     const result = await this.pool.query(
-      `DELETE FROM tasks WHERE owner_id = $1 AND id = $2`,
+      `UPDATE tasks
+       SET deleted_at = $3
+       WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL`,
+      [ownerId, taskId, now],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async listArchivedOwned(
+    ownerId: string,
+    pagination: PaginationParams,
+  ): Promise<{ items: TaskRecord[]; totalItems: number }> {
+    const countResult = await this.pool.query<{ total: string }>(
+      `SELECT COUNT(*)::text AS total
+       FROM tasks
+       WHERE owner_id = $1 AND deleted_at IS NOT NULL`,
+      [ownerId],
+    );
+    const totalItems = Number(countResult.rows[0].total);
+
+    const rowsResult = await this.pool.query<TaskRow>(
+      `SELECT ${TASK_SELECT}
+       FROM tasks
+       WHERE owner_id = $1 AND deleted_at IS NOT NULL
+       ORDER BY deleted_at DESC, id ASC
+       LIMIT $2 OFFSET $3`,
+      [ownerId, pagination.limit, pagination.offset],
+    );
+
+    return {
+      items: rowsResult.rows.map(mapTaskRow),
+      totalItems,
+    };
+  }
+
+  async restoreOwned(ownerId: string, taskId: string): Promise<TaskRecord | null> {
+    const result = await this.pool.query<TaskRow>(
+      `UPDATE tasks
+       SET deleted_at = NULL, updated_at = NOW()
+       WHERE owner_id = $1 AND id = $2 AND deleted_at IS NOT NULL
+       RETURNING ${TASK_SELECT}`,
       [ownerId, taskId],
+    );
+    return result.rows[0] ? mapTaskRow(result.rows[0]) : null;
+  }
+
+  async permanentlyDeleteOwned(ownerId: string, taskId: string): Promise<boolean> {
+    const result = await this.pool.query(
+      `DELETE FROM tasks
+       WHERE owner_id = $1 AND id = $2 AND deleted_at IS NOT NULL`,
+      [ownerId, taskId],
+    );
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async purgeExpiredArchived(cutoff: Date): Promise<number> {
+    const result = await this.pool.query(
+      `DELETE FROM tasks
+       WHERE deleted_at IS NOT NULL AND deleted_at <= $1`,
+      [cutoff],
+    );
+    return result.rowCount ?? 0;
+  }
+
+  async listSubtasksForTaskIds(
+    ownerId: string,
+    taskIds: string[],
+  ): Promise<Map<string, TaskSubtaskRecord[]>> {
+    const map = new Map<string, TaskSubtaskRecord[]>();
+    if (taskIds.length === 0) return map;
+    const result = await this.pool.query<{
+      id: string;
+      owner_id: string;
+      task_id: string;
+      title: string;
+      is_done: boolean;
+      position: number;
+      created_at: Date;
+    }>(
+      `SELECT id, owner_id, task_id, title, is_done, position, created_at
+       FROM task_subtasks
+       WHERE owner_id = $1 AND task_id = ANY($2::uuid[])
+       ORDER BY position ASC, created_at ASC`,
+      [ownerId, taskIds],
+    );
+    for (const row of result.rows) {
+      const list = map.get(row.task_id) ?? [];
+      list.push({
+        id: row.id,
+        ownerId: row.owner_id,
+        taskId: row.task_id,
+        title: row.title,
+        isDone: row.is_done,
+        position: row.position,
+        createdAt: row.created_at,
+      });
+      map.set(row.task_id, list);
+    }
+    return map;
+  }
+
+  async createSubtask(
+    ownerId: string,
+    taskId: string,
+    title: string,
+  ): Promise<TaskSubtaskRecord> {
+    const id = randomUUID();
+    const posRes = await this.pool.query<{ next_pos: number }>(
+      `SELECT COALESCE(MAX(position), -1) + 1 AS next_pos
+       FROM task_subtasks
+       WHERE owner_id = $1 AND task_id = $2`,
+      [ownerId, taskId],
+    );
+    const position = posRes.rows[0]?.next_pos ?? 0;
+    const result = await this.pool.query<{
+      id: string;
+      owner_id: string;
+      task_id: string;
+      title: string;
+      is_done: boolean;
+      position: number;
+      created_at: Date;
+    }>(
+      `INSERT INTO task_subtasks (id, owner_id, task_id, title, position)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, owner_id, task_id, title, is_done, position, created_at`,
+      [id, ownerId, taskId, title, position],
+    );
+    const row = result.rows[0];
+    return {
+      id: row.id,
+      ownerId: row.owner_id,
+      taskId: row.task_id,
+      title: row.title,
+      isDone: row.is_done,
+      position: row.position,
+      createdAt: row.created_at,
+    };
+  }
+
+  async updateSubtask(
+    ownerId: string,
+    taskId: string,
+    subtaskId: string,
+    patch: { title?: string; isDone?: boolean },
+  ): Promise<TaskSubtaskRecord | null> {
+    const result = await this.pool.query<{
+      id: string;
+      owner_id: string;
+      task_id: string;
+      title: string;
+      is_done: boolean;
+      position: number;
+      created_at: Date;
+    }>(
+      `UPDATE task_subtasks
+       SET title = COALESCE($4, title),
+           is_done = COALESCE($5, is_done)
+       WHERE owner_id = $1 AND task_id = $2 AND id = $3
+       RETURNING id, owner_id, task_id, title, is_done, position, created_at`,
+      [ownerId, taskId, subtaskId, patch.title ?? null, patch.isDone ?? null],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      ownerId: row.owner_id,
+      taskId: row.task_id,
+      title: row.title,
+      isDone: row.is_done,
+      position: row.position,
+      createdAt: row.created_at,
+    };
+  }
+
+  async deleteSubtask(
+    ownerId: string,
+    taskId: string,
+    subtaskId: string,
+  ): Promise<boolean> {
+    const result = await this.pool.query(
+      `DELETE FROM task_subtasks
+       WHERE owner_id = $1 AND task_id = $2 AND id = $3`,
+      [ownerId, taskId, subtaskId],
     );
     return (result.rowCount ?? 0) > 0;
   }

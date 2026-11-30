@@ -4,6 +4,8 @@ import {
   AlertCircle,
   AlertTriangle,
   Archive,
+  BarChart3,
+  Bell,
   BookOpen,
   CalendarDays,
   CheckCircle2,
@@ -17,16 +19,24 @@ import {
   Filter,
   GripVertical,
   KeyRound,
+  LayoutGrid,
   LifeBuoy,
   Link2,
   List,
   LogOut,
+  Moon,
+  MoreVertical,
   Pencil,
+  Pin,
   PlayCircle,
   Plus,
   Repeat,
   RotateCcw,
+  Search,
   Sparkles,
+  Sun,
+  Tag,
+  Timer,
   Trash2,
   X,
 } from 'lucide-react';
@@ -37,11 +47,24 @@ import { ChangePasswordCard } from '../../features/auth/ChangePasswordCard';
 import { createAuthApiClient } from '../../features/auth/auth-api';
 import { createAuthWorkflow } from '../../features/auth/auth-state';
 import {
+  createInsightsApiClient,
+  type InsightsSummary,
+} from '../../features/insights/insights-api';
+import { NOTE_TEMPLATES } from '../../features/notes/note-templates';
+import {
   createNotesApiClient,
   type NoteItem,
 } from '../../features/notes/notes-api';
+import { TagBadge, TAG_COLOR_CLASSES } from '../../features/tags/TagBadge';
+import { TagManagerModal } from '../../features/tags/TagManagerModal';
+import {
+  createTagsApiClient,
+  type TagColor,
+  type TagItem,
+} from '../../features/tags/tags-api';
 import {
   createTasksApiClient,
+  type RecurrenceType,
   type TaskDisplayStatus,
   type TaskItem,
   type TaskProgress,
@@ -55,20 +78,42 @@ import {
   formatTaskStatusLabel,
   formatVietnameseDayLabel,
   shiftDate,
+  stripHtmlPreview,
   todayVietnamDate,
 } from '../../features/tasks/workspace-helpers';
+import { useTheme } from '../../features/ui/ThemeProvider';
 import { useToast } from '../../features/ui/ToastProvider';
+import { CommandPalette } from '../../features/workspace/CommandPalette';
+import {
+  FocusTimerWidget,
+  type FocusTimerStatus,
+} from '../../features/workspace/FocusTimerWidget';
+import { InsightsTab } from '../../features/workspace/InsightsTab';
+import { MobileBottomNav } from '../../features/workspace/MobileBottomNav';
+import { NotificationPrefsModal } from '../../features/workspace/NotificationPrefsModal';
+import { TaskDetailDrawer } from '../../features/workspace/TaskDetailDrawer';
+import { TimeBlockingGrid } from '../../features/workspace/TimeBlockingGrid';
+import { TodayFocusTab } from '../../features/workspace/TodayFocusTab';
+import { WorkspaceSkeleton } from '../../features/workspace/WorkspaceSkeleton';
+import {
+  PROGRESS_OPTIONS,
+  statusAccentBorder,
+  statusBadgeClass,
+} from '../../features/workspace/ui-tokens';
 
 const authApi = createAuthApiClient();
 const authWorkflow = createAuthWorkflow(authApi);
 const tasksApi = createTasksApiClient();
 const notesApi = createNotesApiClient();
+const tagsApi = createTagsApiClient();
+const insightsApi = createInsightsApiClient();
 
-type ActiveTab = 'timetable' | 'tasks' | 'notes' | 'archive';
+type ActiveTab = 'today' | 'timetable' | 'tasks' | 'notes' | 'archive' | 'insights';
 type PageSize = 10 | 20 | 30 | 40 | 50;
 
 type DeleteConfirmTarget =
   | { kind: 'task'; id: string; label: string }
+  | { kind: 'task_permanent'; id: string; label: string }
   | { kind: 'series_except_week'; seriesId: string; label: string }
   | { kind: 'note'; id: string; label: string }
   | { kind: 'note_permanent'; id: string; label: string };
@@ -76,79 +121,28 @@ type DeleteConfirmTarget =
 function remainingArchiveDays(deletedAt?: string | null): number {
   if (!deletedAt) return 30;
   const elapsedMs = Date.now() - new Date(deletedAt).getTime();
-  const remaining = Math.ceil((30 * 24 * 60 * 60 * 1000 - elapsedMs) / (24 * 60 * 60 * 1000));
+  const remaining = Math.ceil(
+    (30 * 24 * 60 * 60 * 1000 - elapsedMs) / (24 * 60 * 60 * 1000),
+  );
   return Math.max(0, remaining);
 }
-
-function statusBadgeClass(status: TaskDisplayStatus): string {
-  switch (status) {
-    case 'DONE':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    case 'OVERDUE':
-      return 'bg-rose-50 text-rose-700 border-rose-200';
-    case 'IN_PROGRESS':
-      return 'bg-blue-50 text-blue-700 border-blue-200';
-    case 'NOT_STARTED':
-      return 'bg-slate-100 text-slate-600 border-slate-200';
-    case 'TODO':
-      return 'bg-amber-50 text-amber-700 border-amber-200';
-  }
-}
-
-function statusAccentBorder(status: TaskDisplayStatus): string {
-  switch (status) {
-    case 'DONE':
-      return 'border-l-emerald-500';
-    case 'OVERDUE':
-      return 'border-l-rose-500';
-    case 'IN_PROGRESS':
-      return 'border-l-blue-600';
-    case 'NOT_STARTED':
-      return 'border-l-slate-300';
-    case 'TODO':
-      return 'border-l-amber-400';
-  }
-}
-
-const PROGRESS_OPTIONS: Array<{
-  value: TaskProgress;
-  shortLabel: string;
-  fullLabel: string;
-  activeClass: string;
-}> = [
-  {
-    value: 'TODO',
-    shortLabel: 'Chờ',
-    fullLabel: 'Cần làm',
-    activeClass: 'bg-amber-100 text-amber-800 border-amber-300',
-  },
-  {
-    value: 'IN_PROGRESS',
-    shortLabel: 'Làm',
-    fullLabel: 'Đang làm',
-    activeClass: 'bg-blue-600 text-white border-blue-600',
-  },
-  {
-    value: 'DONE',
-    shortLabel: 'Xong',
-    fullLabel: 'Hoàn thành',
-    activeClass: 'bg-emerald-600 text-white border-emerald-600',
-  },
-];
 
 function WorkspaceContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const toast = useToast();
+  const { theme, toggleTheme } = useTheme();
   const [sessionState, setSessionState] = useState<'checking' | 'ready' | 'revoked'>('checking');
   const queryTab = searchParams.get('tab');
   const tab: ActiveTab =
+    queryTab === 'timetable' ||
     queryTab === 'tasks' ||
     queryTab === 'notes' ||
     queryTab === 'archive' ||
-    queryTab === 'timetable'
+    queryTab === 'insights' ||
+    queryTab === 'today'
       ? queryTab
-      : 'timetable';
+      : 'today';
 
   function setTab(nextTab: ActiveTab) {
     router.replace(`/workspace?tab=${nextTab}`, { scroll: false });
@@ -157,6 +151,7 @@ function WorkspaceContent() {
   // Timetable state
   const [weekStart, setWeekStart] = useState<string>(() => currentVietnamMonday());
   const [weekData, setWeekData] = useState<TimetableWeekResponse | null>(null);
+  const [timetableMode, setTimetableMode] = useState<'columns' | 'grid'>('columns');
   const [statusFilter, setStatusFilter] = useState<TaskDisplayStatus | 'ALL'>('ALL');
   const todayVn = todayVietnamDate();
 
@@ -167,7 +162,9 @@ function WorkspaceContent() {
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('10:00');
   const [taskProgress, setTaskProgress] = useState<TaskProgress>('TODO');
-  const [isWeeklySeries, setIsWeeklySeries] = useState(false);
+  const [recurrenceType, setRecurrenceType] = useState<'NONE' | RecurrenceType>('NONE');
+  const [recurrenceCount, setRecurrenceCount] = useState('');
+  const [recurrenceUntil, setRecurrenceUntil] = useState('');
 
   // Edit Task Modal
   const [editingTask, setEditingTask] = useState<TaskItem | null>(null);
@@ -182,6 +179,8 @@ function WorkspaceContent() {
   const [tasksPage, setTasksPage] = useState(1);
   const [tasksPageSize, setTasksPageSize] = useState<PageSize>(10);
   const [tasksViewMode, setTasksViewMode] = useState<'list' | 'board'>('list');
+  const [taskSearchQuery, setTaskSearchQuery] = useState('');
+  const [taskTagFilter, setTaskTagFilter] = useState('');
   const [tasksList, setTasksList] = useState<{ items: TaskItem[]; totalItems: number }>({
     items: [],
     totalItems: 0,
@@ -195,20 +194,55 @@ function WorkspaceContent() {
   // Notes state
   const [notesPage, setNotesPage] = useState(1);
   const [notesPageSize, setNotesPageSize] = useState<PageSize>(10);
+  const [noteSearchQuery, setNoteSearchQuery] = useState('');
+  const [noteTagFilter, setNoteTagFilter] = useState('');
   const [notesList, setNotesList] = useState<{ items: NoteItem[]; totalItems: number }>({
     items: [],
     totalItems: 0,
   });
 
-  // Archived notes state
+  // Tags, Insights & Focus timer state
+  const [tags, setTags] = useState<TagItem[]>([]);
+  const [tagManagerOpen, setTagManagerOpen] = useState(false);
+  const [tagManagerInitialTagId, setTagManagerInitialTagId] = useState('');
+  const [insightsRange, setInsightsRange] = useState<'week' | 'month'>('week');
+  const [insightsData, setInsightsData] = useState<InsightsSummary | null>(null);
+  const [focusTimerOpen, setFocusTimerOpen] = useState(false);
+  const [focusTaskId, setFocusTaskId] = useState('');
+  const [focusTimerStatus, setFocusTimerStatus] = useState<FocusTimerStatus>({
+    running: false,
+    hasStarted: false,
+    alarming: false,
+    timeText: '25:00',
+    mode: 'focus',
+  });
+  const handleOpenFocusTimer = useCallback(() => {
+    setFocusTimerOpen(true);
+  }, []);
+  const [notifPrefsOpen, setNotifPrefsOpen] = useState(false);
+  const [mobileHeaderMenuOpen, setMobileHeaderMenuOpen] = useState(false);
+
+  // Archived notes & tasks state
   const [archivedPage, setArchivedPage] = useState(1);
   const [archivedPageSize, setArchivedPageSize] = useState<PageSize>(10);
   const [archivedList, setArchivedList] = useState<{ items: NoteItem[]; totalItems: number }>({
     items: [],
     totalItems: 0,
   });
+  const [archivedTasksList, setArchivedTasksList] = useState<{
+    items: TaskItem[];
+    totalItems: number;
+  }>({
+    items: [],
+    totalItems: 0,
+  });
 
-  // Link note modal & delete/sign-out confirm
+  // Detail drawer, command palette & modals
+  const [drawerTask, setDrawerTask] = useState<TaskItem | null>(null);
+  const [drawerNotes, setDrawerNotes] = useState<NoteItem[]>([]);
+  const [drawerLoadingNotes, setDrawerLoadingNotes] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+
   const [linkModalTask, setLinkModalTask] = useState<TaskItem | null>(null);
   const [linkedNotes, setLinkedNotes] = useState<NoteItem[]>([]);
   const [selectedNoteId, setSelectedNoteId] = useState('');
@@ -222,19 +256,46 @@ function WorkspaceContent() {
     setWeekData(data);
   }, []);
 
-  const loadTasks = useCallback(async (page: number, pageSize: PageSize) => {
-    const data = await tasksApi.listTasks(page, pageSize);
-    setTasksList({ items: data.items, totalItems: data.totalItems });
-  }, []);
+  const loadTasks = useCallback(
+    async (page: number, pageSize: PageSize, q = '', tagId = '') => {
+      const data = await tasksApi.listTasks(page, pageSize, {
+        q: q.trim() || undefined,
+        tagId: tagId || undefined,
+      });
+      setTasksList({ items: data.items, totalItems: data.totalItems });
+    },
+    [],
+  );
 
-  const loadNotes = useCallback(async (page: number, pageSize: PageSize) => {
-    const data = await notesApi.listNotes(page, pageSize);
-    setNotesList({ items: data.items, totalItems: data.totalItems });
+  const loadNotes = useCallback(
+    async (page: number, pageSize: PageSize, q = '', tagId = '') => {
+      const data = await notesApi.listNotes(page, pageSize, {
+        q: q.trim() || undefined,
+        tagId: tagId || undefined,
+      });
+      setNotesList({ items: data.items, totalItems: data.totalItems });
+    },
+    [],
+  );
+
+  const loadTags = useCallback(async () => {
+    const data = await tagsApi.listTags();
+    setTags(data.items);
   }, []);
 
   const loadArchivedNotes = useCallback(async (page: number, pageSize: PageSize) => {
     const data = await notesApi.listArchivedNotes(page, pageSize);
     setArchivedList({ items: data.items, totalItems: data.totalItems });
+  }, []);
+
+  const loadArchivedTasks = useCallback(async (page: number, pageSize: PageSize) => {
+    const data = await tasksApi.listArchivedTasks(page, pageSize);
+    setArchivedTasksList({ items: data.items, totalItems: data.totalItems });
+  }, []);
+
+  const loadInsights = useCallback(async (range: 'week' | 'month') => {
+    const data = await insightsApi.getInsights(range);
+    setInsightsData(data);
   }, []);
 
   useEffect(() => {
@@ -246,9 +307,12 @@ function WorkspaceContent() {
         try {
           await Promise.all([
             loadTimetable(weekStart),
-            loadTasks(tasksPage, tasksPageSize),
-            loadNotes(notesPage, notesPageSize),
+            loadTasks(tasksPage, tasksPageSize, taskSearchQuery, taskTagFilter),
+            loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter),
             loadArchivedNotes(archivedPage, archivedPageSize),
+            loadArchivedTasks(archivedPage, archivedPageSize),
+            loadTags(),
+            loadInsights(insightsRange),
           ]);
         } catch (err: unknown) {
           if (active) {
@@ -266,20 +330,28 @@ function WorkspaceContent() {
   }, [
     archivedPage,
     archivedPageSize,
+    insightsRange,
     loadArchivedNotes,
+    loadArchivedTasks,
+    loadInsights,
     loadNotes,
+    loadTags,
     loadTasks,
     loadTimetable,
+    noteSearchQuery,
+    noteTagFilter,
     notesPage,
     notesPageSize,
     router,
+    taskSearchQuery,
+    taskTagFilter,
     tasksPage,
     tasksPageSize,
     toast,
     weekStart,
   ]);
 
-  // Proactive silent refresh every 12 minutes (before 15-minute access token expiry)
+  // Proactive silent refresh every 12 minutes
   useEffect(() => {
     if (sessionState !== 'ready') return;
     const intervalId = window.setInterval(() => {
@@ -290,26 +362,184 @@ function WorkspaceContent() {
     return () => window.clearInterval(intervalId);
   }, [sessionState]);
 
+  const openCreateModalForDate = useCallback(
+    (dateStr?: string, presetStart = '09:00', presetEnd = '10:00') => {
+      setTaskDate(dateStr ?? todayVn);
+      setTaskTitle('');
+      setStartTime(presetStart);
+      setEndTime(presetEnd);
+      setTaskProgress('TODO');
+      setRecurrenceType('NONE');
+      setRecurrenceCount('');
+      setRecurrenceUntil('');
+      setCreateModalOpen(true);
+    },
+    [todayVn],
+  );
+
+  // Global keyboard shortcuts (Ctrl/Cmd+K, T, N, ArrowLeft/Right on timetable)
+  useEffect(() => {
+    if (sessionState !== 'ready') return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((v) => !v);
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+      if (
+        isEditable ||
+        commandOpen ||
+        createModalOpen ||
+        editingTask !== null ||
+        drawerTask !== null ||
+        linkModalTask !== null ||
+        deleteTarget !== null
+      ) {
+        return;
+      }
+
+      if (e.key.toLowerCase() === 't' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        openCreateModalForDate();
+      } else if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        router.push('/notes/new');
+      } else if (tab === 'timetable' && e.key === 'ArrowLeft') {
+        setWeekStart((w) => shiftDate(w, -7));
+      } else if (tab === 'timetable' && e.key === 'ArrowRight') {
+        setWeekStart((w) => shiftDate(w, 7));
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    sessionState,
+    commandOpen,
+    createModalOpen,
+    editingTask,
+    drawerTask,
+    linkModalTask,
+    deleteTarget,
+    tab,
+    router,
+    openCreateModalForDate,
+  ]);
+
   async function refreshTasksViews() {
     await Promise.all([
       loadTimetable(weekStart),
-      loadTasks(tasksPage, tasksPageSize),
+      loadTasks(tasksPage, tasksPageSize, taskSearchQuery, taskTagFilter),
     ]);
+  }
+
+  async function handleCreateTag(
+    name: string,
+    color: TagColor,
+  ): Promise<TagItem | null> {
+    try {
+      const created = await tagsApi.createTag({ name, color });
+      await loadTags();
+      toast.success(`Đã tạo thẻ "${name}".`);
+      return created;
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể tạo thẻ.');
+      return null;
+    }
+  }
+
+  async function handleAttachNoteTag(noteId: string, tagId: string) {
+    try {
+      await tagsApi.attachToNote(noteId, tagId);
+      await loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể gắn thẻ vào ghi chú.');
+    }
+  }
+
+  async function handleDetachNoteTag(noteId: string, tagId: string) {
+    try {
+      await tagsApi.detachFromNote(noteId, tagId);
+      await loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể gỡ thẻ khỏi ghi chú.');
+    }
+  }
+
+  async function handleDeleteTag(tagId: string) {
+    try {
+      await tagsApi.deleteTag(tagId);
+      if (taskTagFilter === tagId) setTaskTagFilter('');
+      if (noteTagFilter === tagId) setNoteTagFilter('');
+      await Promise.all([
+        loadTags(),
+        refreshTasksViews(),
+        loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter),
+      ]);
+      toast.success('Đã xóa thẻ.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể xóa thẻ.');
+    }
+  }
+
+  async function handleAttachTaskTag(taskId: string, tagId: string) {
+    try {
+      await tagsApi.attachToTask(taskId, tagId);
+      const updated = await tasksApi.getTask(taskId);
+      if (drawerTask?.id === taskId) {
+        setDrawerTask(updated);
+      }
+      await refreshTasksViews();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể gắn thẻ.');
+    }
+  }
+
+  async function handleDetachTaskTag(taskId: string, tagId: string) {
+    try {
+      await tagsApi.detachFromTask(taskId, tagId);
+      const updated = await tasksApi.getTask(taskId);
+      if (drawerTask?.id === taskId) {
+        setDrawerTask(updated);
+      }
+      await refreshTasksViews();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể gỡ thẻ.');
+    }
+  }
+
+  async function handleTogglePinNote(note: NoteItem) {
+    try {
+      await notesApi.updateNote(note.id, { isPinned: !note.isPinned });
+      await loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter);
+      toast.success(!note.isPinned ? 'Đã ghim ghi chú lên đầu.' : 'Đã bỏ ghim ghi chú.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể ghim ghi chú.');
+    }
+  }
+
+  async function openTaskDrawer(task: TaskItem) {
+    setDrawerTask(task);
+    setDrawerLoadingNotes(true);
+    try {
+      const res = await tasksApi.listTaskNotes(task.id, 1, 50);
+      setDrawerNotes(res.items);
+    } catch {
+      setDrawerNotes([]);
+    } finally {
+      setDrawerLoadingNotes(false);
+    }
   }
 
   async function handleSignOut() {
     await authApi.signOut();
     router.replace('/login');
-  }
-
-  function openCreateModalForDate(dateStr?: string) {
-    setTaskDate(dateStr ?? todayVn);
-    setTaskTitle('');
-    setStartTime('09:00');
-    setEndTime('10:00');
-    setTaskProgress('TODO');
-    setIsWeeklySeries(false);
-    setCreateModalOpen(true);
   }
 
   async function handleCreateTask(event: FormEvent<HTMLFormElement>) {
@@ -323,13 +553,22 @@ function WorkspaceContent() {
       return;
     }
     try {
-      if (isWeeklySeries) {
+      if (recurrenceType !== 'NONE') {
+        const parsedCount = recurrenceCount.trim()
+          ? Number(recurrenceCount.trim())
+          : undefined;
         await tasksApi.createWeeklySeries({
           title: taskTitle.trim(),
           scheduledDate: taskDate,
           startTime,
           endTime,
           progress: taskProgress,
+          recurrenceType,
+          untilDate: recurrenceUntil || undefined,
+          occurrenceCount:
+            parsedCount && Number.isInteger(parsedCount) && parsedCount > 0
+              ? parsedCount
+              : undefined,
         });
       } else {
         await tasksApi.createTask({
@@ -373,7 +612,6 @@ function WorkspaceContent() {
     try {
       const trimmedTitle = editTitle.trim();
       if (editingTask.seriesId === null && editWeeklySeries) {
-        // Convert standalone task to a monthly weekly series
         await tasksApi.createWeeklySeries({
           title: trimmedTitle,
           scheduledDate: editDate,
@@ -382,7 +620,6 @@ function WorkspaceContent() {
         });
         await tasksApi.deleteTask(editingTask.id);
       } else if (editingTask.seriesId !== null && !editWeeklySeries) {
-        // Convert series back to a single standalone task
         await tasksApi.createTask({
           title: trimmedTitle,
           scheduledDate: editDate,
@@ -414,6 +651,7 @@ function WorkspaceContent() {
         });
       }
       setEditingTask(null);
+      setDrawerTask(null);
       toast.success('Đã cập nhật công việc.');
       await refreshTasksViews();
     } catch (err: unknown) {
@@ -423,7 +661,10 @@ function WorkspaceContent() {
 
   async function handleProgressChange(taskId: string, progress: TaskProgress) {
     try {
-      await tasksApi.setProgress(taskId, progress);
+      const updated = await tasksApi.setProgress(taskId, progress);
+      if (drawerTask?.id === taskId) {
+        setDrawerTask(updated);
+      }
       toast.success('Đã cập nhật trạng thái.');
       await refreshTasksViews();
     } catch (err: unknown) {
@@ -437,7 +678,6 @@ function WorkspaceContent() {
     setDraggingTask(null);
     if (!task || task.scheduledDate === targetDate) return;
 
-    // Optimistic update on weekly view for snappy drag & drop feedback
     setWeekData((prev) =>
       prev
         ? {
@@ -472,7 +712,22 @@ function WorkspaceContent() {
     try {
       if (deleteTarget.kind === 'task') {
         await tasksApi.deleteTask(deleteTarget.id);
-        await refreshTasksViews();
+        if (drawerTask?.id === deleteTarget.id) {
+          setDrawerTask(null);
+        }
+        await Promise.all([
+          refreshTasksViews(),
+          loadArchivedTasks(archivedPage, archivedPageSize),
+        ]);
+        setDeleteTarget(null);
+        toast.success('Đã chuyển công việc vào Kho lưu trữ (tự xóa sau 30 ngày).');
+        return;
+      } else if (deleteTarget.kind === 'task_permanent') {
+        await tasksApi.permanentlyDeleteTask(deleteTarget.id);
+        await loadArchivedTasks(archivedPage, archivedPageSize);
+        setDeleteTarget(null);
+        toast.success('Đã xóa vĩnh viễn công việc.');
+        return;
       } else if (deleteTarget.kind === 'series_except_week') {
         await tasksApi.deleteSeriesOccurrences(deleteTarget.seriesId, {
           scope: 'EXCEPT_DISPLAYED_WEEK',
@@ -482,7 +737,7 @@ function WorkspaceContent() {
       } else if (deleteTarget.kind === 'note') {
         await notesApi.deleteNote(deleteTarget.id);
         await Promise.all([
-          loadNotes(notesPage, notesPageSize),
+          loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter),
           loadArchivedNotes(archivedPage, archivedPageSize),
         ]);
         setDeleteTarget(null);
@@ -499,6 +754,99 @@ function WorkspaceContent() {
       toast.success('Đã xóa thành công.');
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Không thể xóa mục đã chọn.');
+    }
+  }
+
+  async function handleRestoreTask(task: TaskItem) {
+    try {
+      await tasksApi.restoreTask(task.id);
+      await Promise.all([
+        refreshTasksViews(),
+        loadArchivedTasks(archivedPage, archivedPageSize),
+      ]);
+      toast.success(`Đã khôi phục công việc "${task.title}".`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể khôi phục công việc.');
+    }
+  }
+
+  async function handleCreateSubtask(taskId: string, title: string) {
+    try {
+      await tasksApi.createSubtask(taskId, title);
+      const updated = await tasksApi.getTask(taskId);
+      if (drawerTask?.id === taskId) setDrawerTask(updated);
+      await refreshTasksViews();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể thêm việc con.');
+    }
+  }
+
+  async function handleToggleSubtask(
+    taskId: string,
+    subtaskId: string,
+    isDone: boolean,
+  ) {
+    try {
+      await tasksApi.updateSubtask(taskId, subtaskId, { isDone });
+      const updated = await tasksApi.getTask(taskId);
+      if (drawerTask?.id === taskId) setDrawerTask(updated);
+      await refreshTasksViews();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể cập nhật việc con.');
+    }
+  }
+
+  async function handleDeleteSubtask(taskId: string, subtaskId: string) {
+    try {
+      await tasksApi.deleteSubtask(taskId, subtaskId);
+      const updated = await tasksApi.getTask(taskId);
+      if (drawerTask?.id === taskId) setDrawerTask(updated);
+      await refreshTasksViews();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể xóa việc con.');
+    }
+  }
+
+  const handleStartFocusSession = useCallback(
+    async (taskId?: string | null): Promise<string | null> => {
+      try {
+        const created = await insightsApi.startFocusSession(taskId ?? null);
+        await loadInsights(insightsRange);
+        return created.id;
+      } catch {
+        return null;
+      }
+    },
+    [insightsRange, loadInsights],
+  );
+
+  const handleSyncFocusSession = useCallback(
+    async (
+      sessionId: string,
+      durationSeconds: number,
+      taskId?: string | null,
+    ) => {
+      try {
+        await insightsApi.updateFocusSession(
+          sessionId,
+          durationSeconds,
+          taskId,
+        );
+        await loadInsights(insightsRange);
+      } catch {
+        // Keep timer running smoothly even if a background sync drops
+      }
+    },
+    [insightsRange, loadInsights],
+  );
+
+  async function handleCompleteFocusSession(taskId: string, durationMinutes: number) {
+    try {
+      await insightsApi.recordFocusSession(taskId, durationMinutes);
+      await loadInsights(insightsRange);
+      toast.success(`Đã lưu ${durationMinutes} phút tập trung!`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể lưu phiên tập trung.');
     }
   }
 
@@ -551,19 +899,36 @@ function WorkspaceContent() {
     }
   }
 
+  async function handleDrawerLinkNote(taskId: string, noteId: string) {
+    try {
+      await tasksApi.linkNote(taskId, noteId);
+      const res = await tasksApi.listTaskNotes(taskId, 1, 50);
+      setDrawerNotes(res.items);
+      toast.success('Đã gắn ghi chú.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể gắn ghi chú.');
+    }
+  }
+
+  async function handleDrawerUnlinkNote(taskId: string, noteId: string) {
+    try {
+      await tasksApi.unlinkNote(taskId, noteId);
+      setDrawerNotes((prev) => prev.filter((n) => n.id !== noteId));
+      toast.success('Đã gỡ liên kết ghi chú.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể gỡ liên kết ghi chú.');
+    }
+  }
+
   if (sessionState === 'checking') {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600">
-        Đang kiểm tra phiên đăng nhập...
-      </main>
-    );
+    return <WorkspaceSkeleton />;
   }
 
   if (sessionState === 'revoked') {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 p-6 text-sm text-slate-700">
+      <main className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 p-6 text-sm text-slate-700 dark:bg-slate-950 dark:text-slate-300">
         <p>Phiên đăng nhập đã hết hạn hoặc bị thu hồi.</p>
-        <Link href="/login" className="font-medium text-blue-600 hover:text-blue-700">
+        <Link href="/login" className="font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400">
           Đăng nhập lại
         </Link>
       </main>
@@ -574,121 +939,266 @@ function WorkspaceContent() {
   const visibleWeekTasks = filterTasksByStatus(weekTasks, statusFilter);
   const visibleListTasks = filterTasksByStatus(tasksList.items, statusFilter);
 
+  const todayTasks = weekTasks.filter((t) => t.scheduledDate === todayVn);
+  const overdueTasksMap = new Map<string, TaskItem>();
+  for (const t of [...weekTasks, ...tasksList.items]) {
+    if (t.displayStatus === 'OVERDUE') {
+      overdueTasksMap.set(t.id, t);
+    }
+  }
+  const overdueTasks = Array.from(overdueTasksMap.values());
+
   const weekTotal = weekTasks.length;
   const weekInProgress = weekTasks.filter((t) => t.displayStatus === 'IN_PROGRESS').length;
   const weekDone = weekTasks.filter((t) => t.displayStatus === 'DONE').length;
   const weekOverdue = weekTasks.filter((t) => t.displayStatus === 'OVERDUE').length;
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
+    <div className="min-h-screen bg-slate-50 pb-24 md:pb-8 dark:bg-slate-950">
+      {/* Top sticky header */}
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-[var(--surface-card-translucent)] backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95">
         <div className="mx-auto flex max-w-screen-2xl items-center justify-between gap-2 px-3 py-3 sm:px-6 sm:py-3.5">
           <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm shadow-blue-600/20">
               <BookOpen className="h-4.5 w-4.5" strokeWidth={1.75} />
             </span>
             <div className="min-w-0">
-              <span className="block truncate text-sm font-semibold tracking-tight text-slate-900 sm:text-base">
+              <span className="block truncate text-sm font-semibold tracking-tight text-slate-900 sm:text-base dark:text-slate-100">
                 <span className="sm:hidden">Sổ tay cá nhân</span>
                 <span className="hidden sm:inline">Không gian làm việc cá nhân</span>
               </span>
-              <span className="hidden text-xs text-slate-500 sm:block">
+              <span className="hidden text-xs text-slate-500 sm:block dark:text-slate-400">
                 Lịch tuần &amp; ghi chú theo giờ Việt Nam
               </span>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              aria-label="Tìm kiếm nhanh (Ctrl+K)"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-medium text-slate-600 transition-colors hover:border-blue-300 hover:bg-[var(--surface-elevated)] dark:hover:bg-slate-700 sm:px-3 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-blue-700"
+            >
+              <Search className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.75} />
+              <span className="hidden lg:inline">Tìm nhanh...</span>
+              <kbd className="hidden rounded border border-slate-200 bg-[var(--surface-card)] px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 lg:inline dark:border-slate-700 dark:bg-slate-900">
+                Ctrl K
+              </kbd>
+            </button>
+
             <button
               type="button"
               onClick={() => openCreateModalForDate()}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-2.5 py-2 text-xs font-medium text-white shadow-sm shadow-blue-600/20 transition-all hover:bg-blue-700 active:scale-[0.98] sm:px-3.5 sm:text-sm"
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white shadow-sm shadow-blue-600/20 transition-all hover:bg-blue-700 active:scale-[0.98] sm:inline-flex sm:px-3.5 sm:text-sm"
             >
               <Plus className="h-4 w-4 shrink-0" strokeWidth={2} />
-              <span className="sm:hidden">Thêm</span>
-              <span className="hidden sm:inline">Thêm công việc</span>
+              <span>Thêm công việc</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setFocusTimerOpen((v) => !v)}
+              aria-label="Mở đồng hồ Pomodoro"
+              title="Đồng hồ tập trung Pomodoro"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
+                focusTimerStatus.alarming
+                  ? 'border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                  : focusTimerOpen || focusTimerStatus.running
+                    ? 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                    : 'border-slate-200 bg-[var(--surface-card)] text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              }`}
+            >
+              {focusTimerStatus.running && (
+                <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500" />
+              )}
+              {focusTimerStatus.alarming && (
+                <span className="h-2 w-2 shrink-0 animate-ping rounded-full bg-amber-500" />
+              )}
+              <Timer className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
+              {focusTimerStatus.alarming ? (
+                <span className="font-semibold">Hết giờ!</span>
+              ) : focusTimerStatus.running || focusTimerStatus.hasStarted ? (
+                <span className="font-mono font-semibold">{focusTimerStatus.timeText}</span>
+              ) : (
+                <span className="hidden lg:inline">Pomodoro</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setNotifPrefsOpen(true)}
+              aria-label="Cài đặt nhắc việc qua Email"
+              title="Nhắc việc qua Email"
+              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-[var(--surface-card)] p-2 text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+            >
+              <Bell className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
+              title={theme === 'dark' ? 'Chế độ sáng' : 'Chế độ tối'}
+              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-[var(--surface-card)] p-2 text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4 text-amber-400" strokeWidth={1.75} />
+              ) : (
+                <Moon className="h-4 w-4" strokeWidth={1.75} />
+              )}
+            </button>
+
             <Link
               href="/support"
               aria-label="Hỗ trợ"
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white p-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 sm:px-3 sm:py-2"
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-[var(--surface-card)] p-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 sm:inline-flex sm:px-3 sm:py-2 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
-              <LifeBuoy className="h-4 w-4 shrink-0 text-blue-600" strokeWidth={1.75} />
-              <span className="hidden sm:inline">Hỗ trợ</span>
+              <LifeBuoy className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
+              <span className="hidden lg:inline">Hỗ trợ</span>
             </Link>
+
             <button
               type="button"
               aria-label="Đổi mật khẩu"
               onClick={() => setChangePasswordOpen(true)}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white p-2 text-sm font-medium text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:px-3 sm:py-2"
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-[var(--surface-card)] p-2 text-sm font-medium text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:inline-flex sm:px-3 sm:py-2 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-800 dark:hover:bg-blue-950/60"
             >
               <KeyRound className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              <span className="hidden sm:inline">Đổi mật khẩu</span>
+              <span className="hidden xl:inline">Đổi mật khẩu</span>
             </button>
+
             <button
               type="button"
               aria-label="Đăng xuất"
               onClick={() => setSignOutConfirmOpen(true)}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white p-2 text-sm font-medium text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 sm:px-3 sm:py-2"
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-[var(--surface-card)] p-2 text-sm font-medium text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 sm:inline-flex sm:px-3 sm:py-2 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-rose-900 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
             >
               <LogOut className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              <span className="hidden sm:inline">Đăng xuất</span>
+              <span className="hidden xl:inline">Đăng xuất</span>
             </button>
+
+            {/* Mobile compact menu for secondary account actions */}
+            <div className="relative sm:hidden">
+              <button
+                type="button"
+                aria-label="Mở menu tài khoản"
+                aria-expanded={mobileHeaderMenuOpen}
+                onClick={() => setMobileHeaderMenuOpen((v) => !v)}
+                className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-[var(--surface-card)] p-2 text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                <MoreVertical className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+
+              {mobileHeaderMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    onClick={() => setMobileHeaderMenuOpen(false)}
+                  />
+                  <div className="animate-modal-in absolute right-0 z-30 mt-2 w-48 overflow-hidden rounded-xl border border-slate-200 bg-[var(--surface-card)] p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                    <Link
+                      href="/support"
+                      onClick={() => setMobileHeaderMenuOpen(false)}
+                      className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <LifeBuoy className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
+                      Hỗ trợ &amp; báo lỗi
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileHeaderMenuOpen(false);
+                        setChangePasswordOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <KeyRound className="h-4 w-4 text-slate-500 dark:text-slate-400" strokeWidth={1.75} />
+                      Đổi mật khẩu
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileHeaderMenuOpen(false);
+                        setSignOutConfirmOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                    >
+                      <LogOut className="h-4 w-4" strokeWidth={1.75} />
+                      Đăng xuất
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-screen-2xl px-4 py-7 sm:px-6">
+      <main className="mx-auto max-w-screen-2xl px-3 py-4 sm:px-6 sm:py-7">
         {/* KPI summary strip */}
-        <section className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-          <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 transition-shadow hover:shadow-sm">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-              <CalendarDays className="h-5 w-5" strokeWidth={1.75} />
+        <section className="mb-5 grid grid-cols-2 gap-2.5 sm:mb-6 sm:grid-cols-4 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 sm:h-10 sm:w-10 dark:bg-blue-950/60 dark:text-blue-400">
+              <CalendarDays className="h-4.5 w-4.5 sm:h-5 sm:w-5" strokeWidth={1.75} />
             </span>
-            <div>
-              <p className="text-xs font-medium text-slate-500">Trong tuần</p>
-              <p className="text-lg font-semibold text-slate-900">{weekTotal}</p>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">Trong tuần</p>
+              <p className="text-base font-semibold text-slate-900 sm:text-lg dark:text-slate-100">{weekTotal}</p>
             </div>
           </div>
-          <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 transition-shadow hover:shadow-sm">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-              <PlayCircle className="h-5 w-5" strokeWidth={1.75} />
+          <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 sm:h-10 sm:w-10 dark:bg-blue-950/60 dark:text-blue-400">
+              <PlayCircle className="h-4.5 w-4.5 sm:h-5 sm:w-5" strokeWidth={1.75} />
             </span>
-            <div>
-              <p className="text-xs font-medium text-slate-500">Đang làm</p>
-              <p className="text-lg font-semibold text-slate-900">{weekInProgress}</p>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">Đang làm</p>
+              <p className="text-base font-semibold text-slate-900 sm:text-lg dark:text-slate-100">{weekInProgress}</p>
             </div>
           </div>
-          <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 transition-shadow hover:shadow-sm">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-              <CheckCircle2 className="h-5 w-5" strokeWidth={1.75} />
+          <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 sm:h-10 sm:w-10 dark:bg-emerald-950/60 dark:text-emerald-400">
+              <CheckCircle2 className="h-4.5 w-4.5 sm:h-5 sm:w-5" strokeWidth={1.75} />
             </span>
-            <div>
-              <p className="text-xs font-medium text-slate-500">Hoàn thành</p>
-              <p className="text-lg font-semibold text-slate-900">{weekDone}</p>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">Hoàn thành</p>
+              <p className="text-base font-semibold text-slate-900 sm:text-lg dark:text-slate-100">{weekDone}</p>
             </div>
           </div>
-          <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 transition-shadow hover:shadow-sm">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
-              <AlertCircle className="h-5 w-5" strokeWidth={1.75} />
+          <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 sm:h-10 sm:w-10 dark:bg-rose-950/60 dark:text-rose-400">
+              <AlertCircle className="h-4.5 w-4.5 sm:h-5 sm:w-5" strokeWidth={1.75} />
             </span>
-            <div>
-              <p className="text-xs font-medium text-slate-500">Quá hạn</p>
-              <p className="text-lg font-semibold text-slate-900">{weekOverdue}</p>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">Quá hạn</p>
+              <p className="text-base font-semibold text-slate-900 sm:text-lg dark:text-slate-100">{weekOverdue}</p>
             </div>
           </div>
         </section>
 
         {/* Tabs & filter */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <div className="w-full overflow-x-auto sm:w-auto">
-            <div className="inline-flex min-w-max rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
+          <div className="w-full max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:w-auto">
+            <div className="inline-flex min-w-max rounded-xl border border-slate-200 bg-[var(--surface-card)] p-1 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => setTab('today')}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-all sm:px-4 sm:text-sm ${
+                  tab === 'today'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+                }`}
+              >
+                <Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                Hôm nay
+              </button>
               <button
                 type="button"
                 onClick={() => setTab('timetable')}
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-all sm:px-4 sm:text-sm ${
                   tab === 'timetable'
                     ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
                 }`}
               >
                 <CalendarDays className="h-4 w-4 shrink-0" strokeWidth={1.75} />
@@ -700,7 +1210,7 @@ function WorkspaceContent() {
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-all sm:px-4 sm:text-sm ${
                   tab === 'tasks'
                     ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
                 }`}
               >
                 <CheckSquare className="h-4 w-4 shrink-0" strokeWidth={1.75} />
@@ -712,7 +1222,7 @@ function WorkspaceContent() {
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-all sm:px-4 sm:text-sm ${
                   tab === 'notes'
                     ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
                 }`}
               >
                 <FileText className="h-4 w-4 shrink-0" strokeWidth={1.75} />
@@ -724,34 +1234,46 @@ function WorkspaceContent() {
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-all sm:px-4 sm:text-sm ${
                   tab === 'archive'
                     ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
                 }`}
               >
                 <Archive className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                 Kho lưu trữ
-                {archivedList.totalItems > 0 && (
+                {archivedList.totalItems + archivedTasksList.totalItems > 0 && (
                   <span
                     className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
                       tab === 'archive'
                         ? 'bg-blue-500 text-white'
-                        : 'bg-slate-100 text-slate-600'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                     }`}
                   >
-                    {archivedList.totalItems}
+                    {archivedList.totalItems + archivedTasksList.totalItems}
                   </span>
                 )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('insights')}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-all sm:px-4 sm:text-sm ${
+                  tab === 'insights'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+                }`}
+              >
+                <BarChart3 className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                Thống kê
               </button>
             </div>
           </div>
 
-          {tab !== 'notes' && tab !== 'archive' && (
-            <div className="flex items-center gap-2">
-              <Filter className="h-4 w-4 text-slate-400" strokeWidth={1.75} />
+          {(tab === 'timetable' || tab === 'tasks') && (
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <Filter className="h-4 w-4 shrink-0 text-slate-400" strokeWidth={1.75} />
               <select
                 aria-label="Lọc trạng thái"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as TaskDisplayStatus | 'ALL')}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 focus:border-blue-600 focus:outline-none"
+                className="w-full rounded-lg border border-slate-200 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-700 focus:border-blue-600 focus:outline-none sm:w-auto dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
                 <option value="ALL">Tất cả trạng thái</option>
                 <option value="NOT_STARTED">Chưa tới giờ</option>
@@ -764,273 +1286,341 @@ function WorkspaceContent() {
           )}
         </div>
 
+        {/* TAB 0: TODAY FOCUS */}
+        {tab === 'today' && (
+          <TodayFocusTab
+            todayTasks={todayTasks}
+            overdueTasks={overdueTasks}
+            recentNotes={notesList.items}
+            onQuickCreateTask={(dateStr) => openCreateModalForDate(dateStr)}
+            onProgressChange={handleProgressChange}
+            onSelectTask={(task) => void openTaskDrawer(task)}
+            onGoToTimetable={() => setTab('timetable')}
+            onGoToNotes={() => setTab('notes')}
+          />
+        )}
+
         {/* TAB 1: TIMETABLE */}
         {tab === 'timetable' && (
           <div className="space-y-5">
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4">
-              <div className="flex items-center gap-2.5">
-                <Sparkles className="h-4.5 w-4.5 text-blue-600" strokeWidth={1.75} />
-                <h1 className="text-base font-semibold text-slate-900">
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[var(--surface-card)] px-4 py-3.5 sm:px-5 sm:py-4 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex min-w-0 items-center gap-2">
+                <Sparkles className="h-4.5 w-4.5 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
+                <h1 className="text-sm font-semibold text-slate-900 sm:text-base dark:text-slate-100">
                   Tuần {formatDisplayDate(weekStart)} →{' '}
                   {formatDisplayDate(weekData?.weekEnd ?? shiftDate(weekStart, 6))}
                 </h1>
               </div>
-              <div className="flex items-center gap-2">
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setTimetableMode('columns')}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      timetableMode === 'columns'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    <Columns3 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Cột ngày
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTimetableMode('grid')}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      timetableMode === 'grid'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Lưới giờ
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => setWeekStart(currentVietnamMonday())}
-                  className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100"
+                  className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300"
                 >
                   Tuần này
                 </button>
                 <button
                   type="button"
                   onClick={() => setWeekStart((w) => shiftDate(w, -7))}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[var(--surface-card)] px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
                   <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
-                  Tuần trước
+                  <span className="hidden sm:inline">Tuần trước</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setWeekStart((w) => shiftDate(w, 7))}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[var(--surface-card)] px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
-                  Tuần sau
+                  <span className="hidden sm:inline">Tuần sau</span>
                   <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
                 </button>
               </div>
             </section>
 
-            <div className="overflow-x-auto pb-2">
-              <section className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-4 xl:min-w-[1260px] xl:grid-cols-7">
-              {(weekData?.dates ?? []).map((dateStr) => {
-                const dayTasks = visibleWeekTasks.filter(
-                  (t) => t.scheduledDate === dateStr,
-                );
-                const { weekday, shortDate } = formatVietnameseDayLabel(dateStr);
-                const isToday = dateStr === todayVn;
+            {timetableMode === 'grid' ? (
+              <TimeBlockingGrid
+                dates={weekData?.dates ?? []}
+                tasks={visibleWeekTasks}
+                onClickSlot={(dateStr, sTime, eTime) =>
+                  openCreateModalForDate(dateStr, sTime, eTime)
+                }
+                onSelectTask={(task) => void openTaskDrawer(task)}
+              />
+            ) : (
+              <div className="overflow-x-auto pb-2">
+                <section className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-4 xl:min-w-[1260px] xl:grid-cols-7">
+                  {(weekData?.dates ?? []).map((dateStr) => {
+                    const dayTasks = visibleWeekTasks.filter(
+                      (t) => t.scheduledDate === dateStr,
+                    );
+                    const { weekday, shortDate } = formatVietnameseDayLabel(dateStr);
+                    const isToday = dateStr === todayVn;
 
-                return (
-                  <div
-                    key={dateStr}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = 'move';
-                      if (draggingTask && draggingTask.scheduledDate !== dateStr) {
-                        setDragOverDate(dateStr);
-                      }
-                    }}
-                    onDragEnter={(e) => {
-                      e.preventDefault();
-                      if (draggingTask && draggingTask.scheduledDate !== dateStr) {
-                        setDragOverDate(dateStr);
-                      }
-                    }}
-                    onDragLeave={(e) => {
-                      if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                        setDragOverDate((prev) => (prev === dateStr ? null : prev));
-                      }
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      void handleDropTaskOnDate(dateStr);
-                    }}
-                    className={`flex min-h-[120px] flex-col rounded-xl border bg-white p-3.5 transition-all md:min-h-[240px] ${
-                      dragOverDate === dateStr
-                        ? 'border-blue-500 bg-blue-50/50 ring-2 ring-blue-400/50'
-                        : isToday
-                          ? 'border-blue-500 bg-blue-50/20 ring-2 ring-blue-100'
-                          : 'border-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2.5">
-                      <div>
-                        <p
-                          className={`flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${
-                            isToday ? 'text-blue-700' : 'text-slate-900'
-                          }`}
-                        >
-                          {weekday}
-                          {isToday && (
-                            <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                              Hôm nay
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-[11px] text-slate-500">{shortDate}</p>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={`Thêm việc ngày ${shortDate}`}
-                        onClick={() => openCreateModalForDate(dateStr)}
-                        className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-blue-50 hover:text-blue-600"
-                      >
-                        <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-                      </button>
-                    </div>
-
-                    {dayTasks.length === 0 ? (
+                    return (
                       <div
-                        className={`flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed p-3 text-center transition-colors ${
+                        key={dateStr}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (draggingTask && draggingTask.scheduledDate !== dateStr) {
+                            setDragOverDate(dateStr);
+                          }
+                        }}
+                        onDragEnter={(e) => {
+                          e.preventDefault();
+                          if (draggingTask && draggingTask.scheduledDate !== dateStr) {
+                            setDragOverDate(dateStr);
+                          }
+                        }}
+                        onDragLeave={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                            setDragOverDate((prev) => (prev === dateStr ? null : prev));
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          void handleDropTaskOnDate(dateStr);
+                        }}
+                        className={`flex min-h-[120px] flex-col rounded-xl border bg-[var(--surface-card)] p-3.5 transition-all md:min-h-[240px] dark:bg-slate-900 ${
                           dragOverDate === dateStr
-                            ? 'border-blue-400 bg-blue-50/70'
-                            : 'border-slate-200 bg-slate-50/50'
+                            ? 'border-blue-500 bg-blue-50/50 ring-2 ring-blue-400/50 dark:bg-blue-950/30'
+                            : isToday
+                              ? 'border-blue-500 bg-blue-50/20 ring-2 ring-blue-100 dark:bg-blue-950/20 dark:ring-blue-900/50'
+                              : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
                         }`}
                       >
-                        <p className="text-xs text-slate-400">
-                          {dragOverDate === dateStr ? 'Thả công việc vào đây' : 'Không có lịch'}
-                        </p>
-                      </div>
-                    ) : (
-                      <ul className="space-y-2.5">
-                        {dayTasks.map((task) => (
-                          <li
-                            key={task.id}
-                            draggable
-                            onDragStart={(e) => {
-                              setDraggingTask(task);
-                              e.dataTransfer.effectAllowed = 'move';
-                              e.dataTransfer.setData('text/plain', task.id);
-                            }}
-                            onDragEnd={() => {
-                              setDraggingTask(null);
-                              setDragOverDate(null);
-                              setDragOverProgress(null);
-                            }}
-                            className={`group cursor-grab rounded-lg border border-slate-200 border-l-4 active:cursor-grabbing ${statusAccentBorder(
-                              task.displayStatus,
-                            )} bg-white p-3 text-xs shadow-2xs transition-all hover:-translate-y-0.5 hover:shadow-md ${
-                              draggingTask?.id === task.id ? 'opacity-50 ring-2 ring-blue-400' : ''
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-1.5">
-                              <div className="flex min-w-0 items-start gap-1">
-                                <GripVertical
-                                  className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-300 transition-colors group-hover:text-slate-400"
-                                  strokeWidth={1.75}
-                                />
-                                <p className="font-semibold leading-snug text-slate-900">
-                                  {task.title}
-                                </p>
-                              </div>
-                              <div className="flex shrink-0 items-center gap-0.5">
-                                <button
-                                  type="button"
-                                  aria-label="Sửa công việc"
-                                  onClick={() => openEditTaskModal(task)}
-                                  className="rounded p-1 text-slate-400 transition-colors hover:bg-blue-50 hover:text-blue-600"
-                                >
-                                  <Pencil className="h-3 w-3" strokeWidth={1.75} />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label="Xóa"
-                                  onClick={() =>
-                                    setDeleteTarget({
-                                      kind: 'task',
-                                      id: task.id,
-                                      label: task.title,
-                                    })
-                                  }
-                                  className="rounded p-1 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
-                                >
-                                  <Trash2 className="h-3 w-3" strokeWidth={1.75} />
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="mt-1.5 flex items-center gap-1.5 text-[11px] whitespace-nowrap text-slate-500">
-                              <Clock className="h-3 w-3 shrink-0 text-slate-400" strokeWidth={1.75} />
-                              <span>
-                                {task.startTime.slice(0, 5)} – {task.endTime.slice(0, 5)}
-                              </span>
-                            </div>
-
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                              <span
-                                className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap ${statusBadgeClass(
-                                  task.displayStatus,
-                                )}`}
-                              >
-                                {formatTaskStatusLabel(task.displayStatus, task.lateDays)}
-                              </span>
-                              {task.seriesId && (
-                                <span
-                                  title="Lặp hàng tuần"
-                                  className="inline-flex items-center gap-0.5 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-blue-700"
-                                >
-                                  <Repeat className="h-2.5 w-2.5" strokeWidth={1.75} />
-                                  Chuỗi
+                        <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2.5 dark:border-slate-800">
+                          <div>
+                            <p
+                              className={`flex items-center gap-1.5 text-xs font-semibold whitespace-nowrap ${
+                                isToday
+                                  ? 'text-blue-700 dark:text-blue-300'
+                                  : 'text-slate-900 dark:text-slate-100'
+                              }`}
+                            >
+                              {weekday}
+                              {isToday && (
+                                <span className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                                  Hôm nay
                                 </span>
                               )}
-                            </div>
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{shortDate}</p>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`Thêm việc ngày ${shortDate}`}
+                            onClick={() => openCreateModalForDate(dateStr)}
+                            className="flex h-6 w-6 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/60 dark:hover:text-blue-400"
+                          >
+                            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                          </button>
+                        </div>
 
-                            {/* Compact single-line status pill selector */}
-                            <div className="mt-2.5 grid grid-cols-3 gap-1">
-                              {PROGRESS_OPTIONS.map((opt) => {
-                                const isActive = task.progress === opt.value;
-                                return (
-                                  <button
-                                    key={opt.value}
-                                    type="button"
-                                    title={opt.fullLabel}
-                                    onClick={() => handleProgressChange(task.id, opt.value)}
-                                    className={`rounded border px-1 py-1 text-[10px] font-medium whitespace-nowrap transition-all ${
-                                      isActive
-                                        ? opt.activeClass
-                                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    {opt.shortLabel}
-                                  </button>
-                                );
-                              })}
-                            </div>
-
-                            {task.seriesId && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setDeleteTarget({
-                                    kind: 'series_except_week',
-                                    seriesId: task.seriesId!,
-                                    label: `các tuần khác của chuỗi "${task.title}" (giữ tuần ${formatDisplayDate(weekStart)})`,
-                                  })
-                                }
-                                className="mt-2 block text-left text-[10px] font-medium text-blue-600 hover:underline"
+                        {dayTasks.length === 0 ? (
+                          <div
+                            className={`flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed p-3 text-center transition-colors ${
+                              dragOverDate === dateStr
+                                ? 'border-blue-400 bg-blue-50/70 dark:bg-blue-950/40'
+                                : 'border-slate-200 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-950/40'
+                            }`}
+                          >
+                            <p className="text-xs text-slate-400">
+                              {dragOverDate === dateStr ? 'Thả công việc vào đây' : 'Không có lịch'}
+                            </p>
+                          </div>
+                        ) : (
+                          <ul className="space-y-2.5">
+                            {dayTasks.map((task) => (
+                              <li
+                                key={task.id}
+                                draggable
+                                onDragStart={(e) => {
+                                  setDraggingTask(task);
+                                  e.dataTransfer.effectAllowed = 'move';
+                                  e.dataTransfer.setData('text/plain', task.id);
+                                }}
+                                onDragEnd={() => {
+                                  setDraggingTask(null);
+                                  setDragOverDate(null);
+                                  setDragOverProgress(null);
+                                }}
+                                className={`group cursor-grab rounded-lg border border-slate-200 border-l-4 active:cursor-grabbing dark:border-slate-800 dark:bg-slate-900/90 ${statusAccentBorder(
+                                  task.displayStatus,
+                                )} bg-[var(--surface-card)] p-3 text-xs shadow-2xs transition-all hover:-translate-y-0.5 hover:shadow-md ${
+                                  draggingTask?.id === task.id ? 'opacity-50 ring-2 ring-blue-400' : ''
+                                }`}
                               >
-                                Giữ tuần này, xóa tuần khác
-                              </button>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                );
-              })}
-              </section>
-            </div>
+                                <div className="flex items-start justify-between gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => void openTaskDrawer(task)}
+                                    className="flex min-w-0 flex-1 items-start gap-1 text-left"
+                                  >
+                                    <GripVertical
+                                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-300 transition-colors group-hover:text-slate-400 dark:text-slate-600"
+                                      strokeWidth={1.75}
+                                    />
+                                    <p className="font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400">
+                                      {task.title}
+                                    </p>
+                                  </button>
+                                  <div className="flex shrink-0 items-center gap-0.5">
+                                    <button
+                                      type="button"
+                                      aria-label="Sửa công việc"
+                                      onClick={() => openEditTaskModal(task)}
+                                      className="rounded p-1 text-slate-400 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/60"
+                                    >
+                                      <Pencil className="h-3 w-3" strokeWidth={1.75} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label="Xóa"
+                                      onClick={() =>
+                                        setDeleteTarget({
+                                          kind: 'task',
+                                          id: task.id,
+                                          label: task.title,
+                                        })
+                                      }
+                                      className="rounded p-1 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
+                                    >
+                                      <Trash2 className="h-3 w-3" strokeWidth={1.75} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="mt-1.5 flex items-center gap-1.5 text-[11px] whitespace-nowrap text-slate-500 dark:text-slate-400">
+                                  <Clock className="h-3 w-3 shrink-0 text-slate-400" strokeWidth={1.75} />
+                                  <span>
+                                    {task.startTime.slice(0, 5)} – {task.endTime.slice(0, 5)}
+                                  </span>
+                                </div>
+
+                                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap ${statusBadgeClass(
+                                      task.displayStatus,
+                                    )}`}
+                                  >
+                                    {formatTaskStatusLabel(task.displayStatus, task.lateDays)}
+                                  </span>
+                                  {task.seriesId && (
+                                    <span
+                                      title="Lặp hàng tuần"
+                                      className="inline-flex items-center gap-0.5 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                                    >
+                                      <Repeat className="h-2.5 w-2.5" strokeWidth={1.75} />
+                                      Chuỗi
+                                    </span>
+                                  )}
+                                  {(task.tags ?? []).map((t) => (
+                                    <TagBadge key={t.id} tag={t} />
+                                  ))}
+                                  {(task.subtasks ?? []).length > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                      <CheckSquare className="h-2.5 w-2.5" strokeWidth={2} />
+                                      {(task.subtasks ?? []).filter((s) => s.isDone).length}/
+                                      {(task.subtasks ?? []).length}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="mt-2.5 grid grid-cols-3 gap-1">
+                                  {PROGRESS_OPTIONS.map((opt) => {
+                                    const isActive = task.progress === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        title={opt.fullLabel}
+                                        onClick={() => handleProgressChange(task.id, opt.value)}
+                                        className={`rounded border px-1 py-1 text-[10px] font-medium whitespace-nowrap transition-all ${
+                                          isActive
+                                            ? opt.activeClass
+                                            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                                        }`}
+                                      >
+                                        {opt.shortLabel}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                {task.seriesId && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDeleteTarget({
+                                        kind: 'series_except_week',
+                                        seriesId: task.seriesId!,
+                                        label: `các tuần khác của chuỗi "${task.title}" (giữ tuần ${formatDisplayDate(weekStart)})`,
+                                      })
+                                    }
+                                    className="mt-2 block text-left text-[10px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                                  >
+                                    Giữ tuần này, xóa tuần khác
+                                  </button>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })}
+                </section>
+              </div>
+            )}
           </div>
         )}
 
         {/* TAB 2: TASKS LIST */}
         {tab === 'tasks' && (
-          <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
+          <section className="rounded-xl border border-slate-200 bg-[var(--surface-card)] p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h1 className="text-base font-semibold text-slate-900">
+              <h1 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                 Danh sách công việc ({tasksList.totalItems})
               </h1>
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
                   <button
                     type="button"
                     onClick={() => setTasksViewMode('list')}
                     className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                       tasksViewMode === 'list'
                         ? 'bg-blue-600 text-white shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
                     }`}
                   >
                     <List className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -1042,7 +1632,7 @@ function WorkspaceContent() {
                     className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                       tasksViewMode === 'board'
                         ? 'bg-blue-600 text-white shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
                     }`}
                   >
                     <Columns3 className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -1056,7 +1646,7 @@ function WorkspaceContent() {
                     setTasksPage(1);
                     setTasksPageSize(Number(e.target.value) as PageSize);
                   }}
-                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm"
+                  className="rounded-lg border border-slate-200 bg-[var(--surface-card)] px-2.5 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   {[10, 20, 30, 40, 50].map((size) => (
                     <option key={size} value={size}>
@@ -1064,13 +1654,87 @@ function WorkspaceContent() {
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTagManagerInitialTagId(taskTagFilter);
+                    setTagManagerOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[var(--surface-card)] px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <Tag className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
+                  Quản lý thẻ
+                </button>
               </div>
             </div>
 
+            {/* Search & tag filter bar for tasks */}
+            <div className="mb-4 flex flex-wrap items-center gap-2.5">
+              <div className="relative w-full min-w-0 sm:min-w-[220px] sm:flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" strokeWidth={1.75} />
+                <input
+                  type="search"
+                  placeholder="Tìm kiếm công việc theo tiêu đề..."
+                  value={taskSearchQuery}
+                  onChange={(e) => {
+                    setTasksPage(1);
+                    setTaskSearchQuery(e.target.value);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-blue-600 focus:bg-[var(--surface-input)] dark:focus:bg-slate-800 focus:outline-none dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100"
+                />
+              </div>
+              {tags.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTasksPage(1);
+                      setTaskTagFilter('');
+                    }}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      taskTagFilter === ''
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    Tất cả thẻ
+                  </button>
+                  {tags.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setTasksPage(1);
+                        setTaskTagFilter((prev) => (prev === t.id ? '' : t.id));
+                      }}
+                      className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-all ${
+                        taskTagFilter === t.id
+                          ? `${TAG_COLOR_CLASSES[t.color]} ring-2 ring-blue-500/40`
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {t.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {visibleListTasks.length === 0 ? (
-              <p className="py-10 text-center text-sm text-slate-500">
-                Chưa có công việc nào phù hợp.
-              </p>
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 py-12 text-center dark:border-slate-800 dark:bg-slate-950/40">
+                <CheckSquare className="mx-auto mb-2 h-8 w-8 text-slate-300 dark:text-slate-600" strokeWidth={1.5} />
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  Chưa có công việc nào phù hợp.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openCreateModalForDate()}
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                  Tạo công việc mới
+                </button>
+              </div>
             ) : tasksViewMode === 'board' ? (
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 {PROGRESS_OPTIONS.map((col) => {
@@ -1103,21 +1767,21 @@ function WorkspaceContent() {
                       }}
                       className={`flex min-h-[240px] flex-col rounded-xl border p-3.5 transition-all ${
                         isOver
-                          ? 'border-blue-500 bg-blue-50/50 ring-2 ring-blue-400/50'
-                          : 'border-slate-200 bg-slate-50/60'
+                          ? 'border-blue-500 bg-blue-50/50 ring-2 ring-blue-400/50 dark:bg-blue-950/30'
+                          : 'border-slate-200 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-950/40'
                       }`}
                     >
-                      <div className="mb-3 flex items-center justify-between border-b border-slate-200/80 pb-2.5">
-                        <span className="text-sm font-semibold text-slate-900">
+                      <div className="mb-3 flex items-center justify-between border-b border-slate-200/80 pb-2.5 dark:border-slate-800">
+                        <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                           {col.fullLabel}
                         </span>
-                        <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200">
+                        <span className="rounded-full bg-[var(--surface-card)] px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700">
                           {colTasks.length}
                         </span>
                       </div>
 
                       {colTasks.length === 0 ? (
-                        <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-white/60 p-4 text-center text-xs text-slate-400">
+                        <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-slate-200 bg-[var(--surface-card)] p-4 text-center text-xs text-slate-400 dark:border-slate-800 dark:bg-slate-900/40">
                           {isOver ? 'Thả công việc vào đây' : 'Kéo công việc vào cột này'}
                         </div>
                       ) : (
@@ -1136,26 +1800,32 @@ function WorkspaceContent() {
                                 setDragOverDate(null);
                                 setDragOverProgress(null);
                               }}
-                              className={`group cursor-grab rounded-lg border border-slate-200 border-l-4 active:cursor-grabbing ${statusAccentBorder(
+                              className={`group cursor-grab rounded-lg border border-slate-200 border-l-4 active:cursor-grabbing dark:border-slate-800 dark:bg-slate-900 ${statusAccentBorder(
                                 task.displayStatus,
-                              )} bg-white p-3 text-xs shadow-2xs transition-all hover:-translate-y-0.5 hover:shadow-md ${
+                              )} bg-[var(--surface-card)] p-3 text-xs shadow-2xs transition-all hover:-translate-y-0.5 hover:shadow-md ${
                                 draggingTask?.id === task.id ? 'opacity-50 ring-2 ring-blue-400' : ''
                               }`}
                             >
                               <div className="flex items-start justify-between gap-2">
-                                <div className="flex min-w-0 items-start gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void openTaskDrawer(task)}
+                                  className="flex min-w-0 flex-1 items-start gap-1.5 text-left"
+                                >
                                   <GripVertical
-                                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-300 group-hover:text-slate-400"
+                                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-300 group-hover:text-slate-400 dark:text-slate-600"
                                     strokeWidth={1.75}
                                   />
-                                  <p className="font-semibold text-slate-900">{task.title}</p>
-                                </div>
+                                  <p className="font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100">
+                                    {task.title}
+                                  </p>
+                                </button>
                                 <div className="flex shrink-0 items-center gap-0.5">
                                   <button
                                     type="button"
                                     aria-label="Sửa"
                                     onClick={() => openEditTaskModal(task)}
-                                    className="rounded p-1 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+                                    className="rounded p-1 text-slate-400 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/60"
                                   >
                                     <Pencil className="h-3 w-3" strokeWidth={1.75} />
                                   </button>
@@ -1169,13 +1839,13 @@ function WorkspaceContent() {
                                         label: task.title,
                                       })
                                     }
-                                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                    className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
                                   >
                                     <Trash2 className="h-3 w-3" strokeWidth={1.75} />
                                   </button>
                                 </div>
                               </div>
-                              <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500">
+                              <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                                 <Clock className="h-3 w-3 text-slate-400" strokeWidth={1.75} />
                                 {formatDisplayDate(task.scheduledDate)} · {task.startTime.slice(0, 5)}–{task.endTime.slice(0, 5)}
                               </p>
@@ -1188,19 +1858,37 @@ function WorkspaceContent() {
                 })}
               </div>
             ) : (
-              <ul className="divide-y divide-slate-100">
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                 {visibleListTasks.map((task) => (
                   <li
                     key={task.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-sm transition-colors hover:bg-slate-50/60"
+                    className="flex flex-col gap-3 py-3.5 text-sm transition-colors hover:bg-slate-50/60 sm:flex-row sm:items-center sm:justify-between dark:hover:bg-slate-800/40"
                   >
-                    <div className="space-y-1">
-                      <p className="font-medium text-slate-900">{task.title}</p>
-                      <p className="flex items-center gap-2 text-xs text-slate-500">
+                    <button
+                      type="button"
+                      onClick={() => void openTaskDrawer(task)}
+                      className="min-w-0 flex-1 space-y-1 text-left"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="break-words font-medium text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400">
+                          {task.title}
+                        </p>
+                        {(task.tags ?? []).map((t) => (
+                          <TagBadge key={t.id} tag={t} />
+                        ))}
+                        {(task.subtasks ?? []).length > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            <CheckSquare className="h-3 w-3" strokeWidth={2} />
+                            {(task.subtasks ?? []).filter((s) => s.isDone).length}/
+                            {(task.subtasks ?? []).length}
+                          </span>
+                        )}
+                      </div>
+                      <p className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                         <Clock className="h-3.5 w-3.5 text-slate-400" strokeWidth={1.75} />
                         {formatDisplayDate(task.scheduledDate)} · {task.startTime.slice(0, 5)}–{task.endTime.slice(0, 5)}
                       </p>
-                    </div>
+                    </button>
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`rounded border px-2 py-0.5 text-xs font-medium ${statusBadgeClass(
@@ -1209,17 +1897,17 @@ function WorkspaceContent() {
                       >
                         {formatTaskStatusLabel(task.displayStatus, task.lateDays)}
                       </span>
-                      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                      <div className="inline-flex max-w-full flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
                         {PROGRESS_OPTIONS.map((opt) => (
                           <button
                             key={opt.value}
                             type="button"
                             title={opt.fullLabel}
                             onClick={() => handleProgressChange(task.id, opt.value)}
-                            className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                            className={`rounded-md px-2 py-1 text-xs font-medium whitespace-nowrap transition-colors sm:px-2.5 ${
                               task.progress === opt.value
                                 ? 'bg-blue-600 text-white'
-                                : 'text-slate-600 hover:text-slate-900'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
                             }`}
                           >
                             {opt.fullLabel}
@@ -1229,7 +1917,7 @@ function WorkspaceContent() {
                       <button
                         type="button"
                         onClick={() => openEditTaskModal(task)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-100"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
                         Sửa
@@ -1237,7 +1925,7 @@ function WorkspaceContent() {
                       <button
                         type="button"
                         onClick={() => openLinkNoteModal(task)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/60 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/60 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-300"
                       >
                         <Link2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                         Ghi chú liên kết
@@ -1251,7 +1939,7 @@ function WorkspaceContent() {
                             label: task.title,
                           })
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-rose-600 hover:border-rose-200 hover:bg-rose-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-rose-600 hover:border-rose-200 hover:bg-rose-50 dark:border-slate-700 dark:text-rose-400 dark:hover:bg-rose-950/50"
                       >
                         <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                         Xóa
@@ -1262,21 +1950,21 @@ function WorkspaceContent() {
               </ul>
             )}
 
-            <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-100 pt-3 text-sm">
+            <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-100 pt-3 text-sm dark:border-slate-800">
               <button
                 type="button"
                 disabled={tasksPage <= 1}
                 onClick={() => setTasksPage((p) => Math.max(1, p - 1))}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-50"
+                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-50 dark:border-slate-700"
               >
                 Trang trước
               </button>
-              <span className="text-slate-600">Trang {tasksPage}</span>
+              <span className="text-slate-600 dark:text-slate-400">Trang {tasksPage}</span>
               <button
                 type="button"
                 disabled={tasksPage * tasksPageSize >= tasksList.totalItems}
                 onClick={() => setTasksPage((p) => p + 1)}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-50"
+                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-50 dark:border-slate-700"
               >
                 Trang sau
               </button>
@@ -1286,22 +1974,33 @@ function WorkspaceContent() {
 
         {/* TAB 3: NOTES */}
         {tab === 'notes' && (
-          <section className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <section className="rounded-xl border border-slate-200 bg-[var(--surface-card)] p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
                   <FileText className="h-4.5 w-4.5" strokeWidth={1.75} />
                 </span>
                 <div>
-                  <h1 className="text-base font-semibold text-slate-900">
+                  <h1 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                     Ghi chú của bạn ({notesList.totalItems})
                   </h1>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Quản lý ghi chú cá nhân và liên kết với công việc
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTagManagerInitialTagId(noteTagFilter);
+                    setTagManagerOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[var(--surface-card)] px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                >
+                  <Tag className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
+                  Quản lý thẻ
+                </button>
                 <select
                   aria-label="Số ghi chú mỗi trang"
                   value={notesPageSize}
@@ -1309,7 +2008,7 @@ function WorkspaceContent() {
                     setNotesPage(1);
                     setNotesPageSize(Number(e.target.value) as PageSize);
                   }}
-                  className="rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                  className="rounded-lg border border-slate-200 bg-[var(--surface-card)] px-2.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   {[10, 20, 30, 40, 50].map((size) => (
                     <option key={size} value={size}>
@@ -1327,74 +2026,257 @@ function WorkspaceContent() {
               </div>
             </div>
 
+            {/* Search, tag filter & templates bar for notes */}
+            <div className="mb-5 space-y-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative w-full min-w-0 sm:min-w-[220px] sm:flex-1">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" strokeWidth={1.75} />
+                  <input
+                    type="search"
+                    placeholder="Tìm kiếm ghi chú theo tiêu đề hoặc nội dung..."
+                    value={noteSearchQuery}
+                    onChange={(e) => {
+                      setNotesPage(1);
+                      setNoteSearchQuery(e.target.value);
+                    }}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-blue-600 focus:bg-[var(--surface-input)] dark:focus:bg-slate-800 focus:outline-none dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-medium text-slate-400">Mẫu nhanh:</span>
+                  {NOTE_TEMPLATES.map((tpl) => (
+                    <Link
+                      key={tpl.id}
+                      href={`/notes/new?template=${tpl.id}`}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-700"
+                    >
+                      + {tpl.label}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+
+              {tags.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNotesPage(1);
+                      setNoteTagFilter('');
+                    }}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      noteTagFilter === ''
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    Tất cả thẻ
+                  </button>
+                  {tags.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setNotesPage(1);
+                        setNoteTagFilter((prev) => (prev === t.id ? '' : t.id));
+                      }}
+                      className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-all ${
+                        noteTagFilter === t.id
+                          ? `${TAG_COLOR_CLASSES[t.color]} ring-2 ring-blue-500/40`
+                          : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {t.name}
+                    </button>
+                  ))}
+                  {noteTagFilter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTagManagerInitialTagId(noteTagFilter);
+                        setTagManagerOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full border border-dashed border-blue-300 bg-blue-50/70 px-2.5 py-1 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+                    >
+                      <Plus className="h-3 w-3" strokeWidth={2} />
+                      Thêm ghi chú có sẵn vào thẻ
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
             {notesList.items.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 py-12 text-center">
-                <FileText className="mx-auto mb-2 h-8 w-8 text-slate-300" strokeWidth={1.5} />
-                <p className="text-sm text-slate-500">Chưa có ghi chú nào.</p>
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 py-12 text-center dark:border-slate-800 dark:bg-slate-950/40">
+                <FileText className="mx-auto mb-2 h-8 w-8 text-slate-300 dark:text-slate-600" strokeWidth={1.5} />
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  {noteTagFilter
+                    ? 'Chưa có ghi chú nào trong thẻ này.'
+                    : 'Chưa có ghi chú nào.'}
+                </p>
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                  {noteTagFilter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTagManagerInitialTagId(noteTagFilter);
+                        setTagManagerOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-slate-800 dark:text-blue-300 dark:hover:bg-blue-950/50"
+                    >
+                      <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                      Thêm ghi chú có sẵn
+                    </button>
+                  )}
+                  <Link
+                    href="/notes/new"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                    {noteTagFilter ? 'Tạo ghi chú mới' : 'Viết ghi chú đầu tiên'}
+                  </Link>
+                </div>
               </div>
             ) : (
               <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {notesList.items.map((note) => (
-                  <li
-                    key={note.id}
-                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-2xs transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="text-sm font-semibold text-slate-900">
-                          {note.title}
-                        </p>
-                        <div className="flex shrink-0 items-center gap-1">
+                {notesList.items.map((note) => {
+                  const preview = stripHtmlPreview(note.body, 140);
+                  const unattachedTags = tags.filter(
+                    (t) => !(note.tags ?? []).some((nt) => nt.id === t.id),
+                  );
+                  return (
+                    <li
+                      key={note.id}
+                      className={`flex flex-col justify-between rounded-xl border bg-[var(--surface-card)] p-4 shadow-2xs transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md dark:bg-slate-900 dark:hover:border-blue-700 ${
+                        note.isPinned
+                          ? 'border-blue-300 ring-1 ring-blue-100 dark:border-blue-800 dark:ring-blue-950/60'
+                          : 'border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
                           <Link
                             href={`/notes/${note.id}`}
-                            aria-label="Sửa ghi chú"
-                            className="rounded-lg p-1 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+                            className="text-sm font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
                           >
-                            <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            {note.title}
                           </Link>
-                          <button
-                            type="button"
-                            aria-label="Xóa ghi chú"
-                            onClick={() =>
-                              setDeleteTarget({
-                                kind: 'note',
-                                id: note.id,
-                                label: note.title,
-                              })
-                            }
-                            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                          </button>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label={note.isPinned ? 'Bỏ ghim ghi chú' : 'Ghim ghi chú'}
+                              title={note.isPinned ? 'Bỏ ghim' : 'Ghim lên đầu'}
+                              onClick={() => void handleTogglePinNote(note)}
+                              className={`rounded-lg p-1 transition-colors ${
+                                note.isPinned
+                                  ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400'
+                                  : 'text-slate-400 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/60'
+                              }`}
+                            >
+                              <Pin className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            </button>
+                            <Link
+                              href={`/notes/${note.id}`}
+                              aria-label="Sửa ghi chú"
+                              className="rounded-lg p-1 text-slate-400 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/60"
+                            >
+                              <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            </Link>
+                            <button
+                              type="button"
+                              aria-label="Xóa ghi chú"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  kind: 'note',
+                                  id: note.id,
+                                  label: note.title,
+                                })
+                              }
+                              className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            </button>
+                          </div>
                         </div>
+                        {preview && (
+                          <p className="mt-2 line-clamp-3 text-sm text-slate-600 dark:text-slate-400">
+                            {preview}
+                          </p>
+                        )}
+                        {((note.tags ?? []).length > 0 || unattachedTags.length > 0) && (
+                          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                            {(note.tags ?? []).map((t) => (
+                              <TagBadge
+                                key={t.id}
+                                tag={t}
+                                onRemove={() => void handleDetachNoteTag(note.id, t.id)}
+                              />
+                            ))}
+                            {unattachedTags.length > 0 && (
+                              <select
+                                aria-label={`Gắn thẻ cho ghi chú ${note.title}`}
+                                value=""
+                                onChange={(e) => {
+                                  const nextTagId = e.target.value;
+                                  if (nextTagId) {
+                                    void handleAttachNoteTag(note.id, nextTagId);
+                                  }
+                                }}
+                                className="rounded-full border border-dashed border-slate-300 bg-transparent px-2 py-0.5 text-[11px] font-medium text-slate-500 transition-colors hover:border-blue-400 hover:text-blue-600 focus:outline-none dark:border-slate-700 dark:text-slate-400 dark:hover:border-blue-600"
+                              >
+                                <option value="">+ Gắn thẻ</option>
+                                {unattachedTags.map((t) => (
+                                  <option key={t.id} value={t.id}>
+                                    {t.name}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      {note.body && (
-                        <p className="mt-2 line-clamp-3 text-sm text-slate-600">
-                          {note.body.replace(/<[^>]+>/g, ' ').trim()}
-                        </p>
-                      )}
-                    </div>
-                    <p className="mt-4 flex items-center gap-1.5 border-t border-slate-100 pt-2.5 text-[11px] text-slate-400">
-                      <Clock className="h-3 w-3" strokeWidth={1.75} />
-                      Tạo lúc: {formatDateTimeVi(note.startsAt)}
-                    </p>
-                  </li>
-                ))}
+                      <p className="mt-4 flex items-center gap-1.5 border-t border-slate-100 pt-2.5 text-[11px] text-slate-400 dark:border-slate-800">
+                        <Clock className="h-3 w-3" strokeWidth={1.75} />
+                        Cập nhật: {formatDateTimeVi(note.updatedAt || note.startsAt)}
+                      </p>
+                    </li>
+                  );
+                })}
               </ul>
             )}
+
+            <div className="mt-5 flex items-center justify-end gap-2 border-t border-slate-100 pt-3 text-sm dark:border-slate-800">
+              <button
+                type="button"
+                disabled={notesPage <= 1}
+                onClick={() => setNotesPage((p) => Math.max(1, p - 1))}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-50 dark:border-slate-700"
+              >
+                Trang trước
+              </button>
+              <span className="text-slate-600 dark:text-slate-400">Trang {notesPage}</span>
+              <button
+                type="button"
+                disabled={notesPage * notesPageSize >= notesList.totalItems}
+                onClick={() => setNotesPage((p) => p + 1)}
+                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-50 dark:border-slate-700"
+              >
+                Trang sau
+              </button>
+            </div>
           </section>
         )}
 
         {/* ARCHIVE TAB */}
         {tab === 'archive' && (
           <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[var(--surface-card)] px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
               <div>
-                <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                  <Archive className="h-4 w-4 text-blue-600" strokeWidth={1.75} />
+                <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
+                  <Archive className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
                   Kho lưu trữ ghi chú ({archivedList.totalItems})
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                   Ghi chú đã xóa sẽ được giữ tại đây 30 ngày trước khi tự động xóa vĩnh viễn.
                 </p>
               </div>
@@ -1406,7 +2288,7 @@ function WorkspaceContent() {
                     setArchivedPageSize(Number(e.target.value) as PageSize);
                     setArchivedPage(1);
                   }}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+                  className="rounded-lg border border-slate-200 bg-[var(--surface-card)] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   {[10, 20, 30, 40, 50].map((size) => (
                     <option key={size} value={size}>
@@ -1419,16 +2301,16 @@ function WorkspaceContent() {
                     type="button"
                     disabled={archivedPage <= 1}
                     onClick={() => setArchivedPage((p) => p - 1)}
-                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-40"
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
                   >
                     Trước
                   </button>
-                  <span className="px-2 text-xs text-slate-500">Trang {archivedPage}</span>
+                  <span className="px-2 text-xs text-slate-500 dark:text-slate-400">Trang {archivedPage}</span>
                   <button
                     type="button"
                     disabled={archivedPage * archivedPageSize >= archivedList.totalItems}
                     onClick={() => setArchivedPage((p) => p + 1)}
-                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-40"
+                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
                   >
                     Sau
                   </button>
@@ -1437,9 +2319,9 @@ function WorkspaceContent() {
             </div>
 
             {archivedList.items.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-14 text-center">
-                <Archive className="mx-auto mb-2 h-8 w-8 text-slate-300" strokeWidth={1.5} />
-                <p className="text-sm text-slate-500">
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-[var(--surface-card)] py-14 text-center dark:border-slate-800 dark:bg-slate-900">
+                <Archive className="mx-auto mb-2 h-8 w-8 text-slate-300 dark:text-slate-600" strokeWidth={1.5} />
+                <p className="text-sm text-slate-500 dark:text-slate-400">
                   Kho lưu trữ đang trống.
                 </p>
               </div>
@@ -1447,31 +2329,32 @@ function WorkspaceContent() {
               <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {archivedList.items.map((note) => {
                   const daysLeft = remainingArchiveDays(note.deletedAt);
+                  const preview = stripHtmlPreview(note.body, 140);
                   return (
                     <li
                       key={note.id}
-                      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5"
+                      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-5 dark:border-slate-800 dark:bg-slate-900"
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-sm font-semibold text-slate-900">
+                          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                             {note.title}
                           </h3>
-                          <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+                          <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/60 dark:text-amber-300">
                             Còn {daysLeft} ngày
                           </span>
                         </div>
-                        {note.body && (
-                          <p className="mt-2 line-clamp-3 text-sm text-slate-600">
-                            {note.body.replace(/<[^>]+>/g, ' ').trim()}
+                        {preview && (
+                          <p className="mt-2 line-clamp-3 text-sm text-slate-600 dark:text-slate-400">
+                            {preview}
                           </p>
                         )}
                       </div>
-                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                         <button
                           type="button"
                           onClick={() => setRestoreTarget(note)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-300"
                         >
                           <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
                           Khôi phục
@@ -1485,7 +2368,78 @@ function WorkspaceContent() {
                               label: note.title,
                             })
                           }
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-[var(--surface-card)] px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-800 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          Xóa vĩnh viễn
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {/* Archived Tasks Section */}
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[var(--surface-card)] px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
+                  <CheckSquare className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
+                  Kho lưu trữ công việc ({archivedTasksList.totalItems})
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Công việc đã xóa được lưu giữ 30 ngày để bạn khôi phục khi cần.
+                </p>
+              </div>
+            </div>
+
+            {archivedTasksList.items.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-[var(--surface-card)] py-10 text-center dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  Không có công việc nào trong kho lưu trữ.
+                </p>
+              </div>
+            ) : (
+              <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {archivedTasksList.items.map((task) => {
+                  const daysLeft = remainingArchiveDays(task.deletedAt);
+                  return (
+                    <li
+                      key={task.id}
+                      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-5 dark:border-slate-800 dark:bg-slate-900"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {task.title}
+                          </h3>
+                          <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/60 dark:text-amber-300">
+                            Còn {daysLeft} ngày
+                          </span>
+                        </div>
+                        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                          {formatDisplayDate(task.scheduledDate)} · {task.startTime.slice(0, 5)}–{task.endTime.slice(0, 5)}
+                        </p>
+                      </div>
+                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => void handleRestoreTask(task)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-300"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          Khôi phục
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteTarget({
+                              kind: 'task_permanent',
+                              id: task.id,
+                              label: task.title,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-[var(--surface-card)] px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-800 dark:text-rose-400 dark:hover:bg-rose-950/50"
                         >
                           <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                           Xóa vĩnh viễn
@@ -1498,28 +2452,112 @@ function WorkspaceContent() {
             )}
           </section>
         )}
+
+        {/* INSIGHTS TAB */}
+        {tab === 'insights' && (
+          <InsightsTab
+            insights={insightsData}
+            range={insightsRange}
+            onChangeRange={(next) => setInsightsRange(next)}
+          />
+        )}
       </main>
+
+      <FocusTimerWidget
+        open={focusTimerOpen}
+        tasks={[...todayTasks, ...tasksList.items.filter((t) => !todayTasks.some((x) => x.id === t.id))]}
+        activeTaskId={focusTaskId}
+        onSelectTaskId={(id) => setFocusTaskId(id)}
+        onOpen={handleOpenFocusTimer}
+        onClose={() => setFocusTimerOpen(false)}
+        onStatusChange={setFocusTimerStatus}
+        onStartTaskProgress={handleProgressChange}
+        onStartFocusSession={handleStartFocusSession}
+        onSyncFocusSession={handleSyncFocusSession}
+        onCompleteSession={handleCompleteFocusSession}
+      />
+
+      <MobileBottomNav
+        activeTab={tab}
+        onSelectTab={(next) => setTab(next)}
+        onQuickCreate={() => openCreateModalForDate()}
+      />
+
+      <TaskDetailDrawer
+        task={drawerTask}
+        allNotes={notesList.items}
+        allTags={tags}
+        linkedNotes={drawerNotes}
+        loadingNotes={drawerLoadingNotes}
+        onClose={() => setDrawerTask(null)}
+        onProgressChange={handleProgressChange}
+        onEdit={(task) => openEditTaskModal(task)}
+        onDelete={(task) =>
+          setDeleteTarget({ kind: 'task', id: task.id, label: task.title })
+        }
+        onLinkNote={handleDrawerLinkNote}
+        onUnlinkNote={handleDrawerUnlinkNote}
+        onAttachTag={handleAttachTaskTag}
+        onDetachTag={handleDetachTaskTag}
+        onCreateSubtask={handleCreateSubtask}
+        onToggleSubtask={handleToggleSubtask}
+        onDeleteSubtask={handleDeleteSubtask}
+        onStartFocus={(taskId) => {
+          setFocusTaskId(taskId);
+          setFocusTimerOpen(true);
+        }}
+      />
+
+      <TagManagerModal
+        open={tagManagerOpen}
+        tags={tags}
+        initialTagId={tagManagerInitialTagId}
+        onClose={() => setTagManagerOpen(false)}
+        onCreateTag={handleCreateTag}
+        onDeleteTag={handleDeleteTag}
+        onAttachNoteTag={handleAttachNoteTag}
+        onDetachNoteTag={handleDetachNoteTag}
+      />
+
+      <NotificationPrefsModal
+        open={notifPrefsOpen}
+        onClose={() => setNotifPrefsOpen(false)}
+      />
+
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        tasks={tasksList.items}
+        notes={notesList.items}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onSwitchTab={(next) => setTab(next)}
+        onCreateTask={() => openCreateModalForDate()}
+        onCreateNote={() => router.push('/notes/new')}
+        onSelectTask={(task) => void openTaskDrawer(task)}
+        onOpenNote={(noteId) => router.push(`/notes/${noteId}`)}
+      />
 
       {/* CREATE TASK MODAL */}
       {createModalOpen && (
         <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="animate-modal-in max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl sm:p-6">
+          <div className="animate-modal-in max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-5 shadow-xl sm:p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-5 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
-                <Circle className="h-4 w-4 text-blue-600" strokeWidth={2.5} />
+              <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+                <Circle className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={2.5} />
                 Thêm công việc mới
               </h2>
               <button
                 type="button"
                 onClick={() => setCreateModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" strokeWidth={1.75} />
               </button>
             </div>
             <form onSubmit={handleCreateTask} className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                   Tên công việc
                 </label>
                 <input
@@ -1529,11 +2567,11 @@ function WorkspaceContent() {
                   placeholder="Ví dụ: Họp nhóm, Ôn tập..."
                   value={taskTitle}
                   onChange={(e) => setTaskTitle(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                   Ngày thực hiện
                 </label>
                 <input
@@ -1541,12 +2579,12 @@ function WorkspaceContent() {
                   required
                   value={taskDate}
                   onChange={(e) => setTaskDate(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                  <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                     Bắt đầu
                   </label>
                   <input
@@ -1554,11 +2592,11 @@ function WorkspaceContent() {
                     required
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                  <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                     Kết thúc
                   </label>
                   <input
@@ -1566,12 +2604,12 @@ function WorkspaceContent() {
                     required
                     value={endTime}
                     onChange={(e) => setEndTime(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                   Trạng thái ban đầu
                 </label>
                 <div className="grid grid-cols-3 gap-2">
@@ -1583,7 +2621,7 @@ function WorkspaceContent() {
                       className={`rounded-lg border px-3 py-2 text-xs font-medium transition-all ${
                         taskProgress === opt.value
                           ? opt.activeClass
-                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                          : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                       }`}
                     >
                       {opt.fullLabel}
@@ -1591,20 +2629,60 @@ function WorkspaceContent() {
                   ))}
                 </div>
               </div>
-              <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={isWeeklySeries}
-                  onChange={(e) => setIsWeeklySeries(e.target.checked)}
-                  className="rounded border-slate-300 text-blue-600"
-                />
-                <span>Lặp hàng tuần trong cùng tháng</span>
-              </label>
+              <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-slate-800/70">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Quy tắc lặp lại
+                </label>
+                <select
+                  aria-label="Quy tắc lặp lại"
+                  value={recurrenceType}
+                  onChange={(e) =>
+                    setRecurrenceType(e.target.value as 'NONE' | RecurrenceType)
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                >
+                  <option value="NONE">Không lặp (chỉ tạo 1 lần)</option>
+                  <option value="WEEKLY">Hàng tuần (mặc định trong tháng)</option>
+                  <option value="DAILY">Hàng ngày</option>
+                  <option value="WEEKDAYS">Ngày làm việc (Thứ 2 – Thứ 6)</option>
+                  <option value="MONTHLY">Hàng tháng</option>
+                </select>
+                {recurrenceType !== 'NONE' && (
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Số lần (tùy chọn)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={90}
+                        placeholder="VD: 5"
+                        value={recurrenceCount}
+                        onChange={(e) => setRecurrenceCount(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        Đến ngày (tùy chọn)
+                      </label>
+                      <input
+                        type="date"
+                        min={taskDate}
+                        value={recurrenceUntil}
+                        onChange={(e) => setRecurrenceUntil(e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
               <div className="flex items-center justify-end gap-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => setCreateModalOpen(false)}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
                   Hủy
                 </button>
@@ -1624,23 +2702,23 @@ function WorkspaceContent() {
       {/* EDIT TASK MODAL */}
       {editingTask && (
         <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="animate-modal-in max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl sm:p-6">
+          <div className="animate-modal-in max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-5 shadow-xl sm:p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-5 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
-                <Pencil className="h-4 w-4 text-blue-600" strokeWidth={2} />
+              <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+                <Pencil className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={2} />
                 Chỉnh sửa công việc
               </h2>
               <button
                 type="button"
                 onClick={() => setEditingTask(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" strokeWidth={1.75} />
               </button>
             </div>
             <form onSubmit={handleSaveEditTask} className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                   Tên công việc
                 </label>
                 <input
@@ -1648,11 +2726,11 @@ function WorkspaceContent() {
                   required
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                   Ngày thực hiện
                 </label>
                 <input
@@ -1660,12 +2738,12 @@ function WorkspaceContent() {
                   required
                   value={editDate}
                   onChange={(e) => setEditDate(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                  <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                     Bắt đầu
                   </label>
                   <input
@@ -1673,11 +2751,11 @@ function WorkspaceContent() {
                     required
                     value={editStartTime}
                     onChange={(e) => setEditStartTime(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                  <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                     Kết thúc
                   </label>
                   <input
@@ -1685,11 +2763,11 @@ function WorkspaceContent() {
                     required
                     value={editEndTime}
                     onChange={(e) => setEditEndTime(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
-              <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+              <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                 <input
                   type="checkbox"
                   checked={editWeeklySeries}
@@ -1705,8 +2783,8 @@ function WorkspaceContent() {
                     onClick={() => setEditSeriesScope('CURRENT')}
                     className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
                       editSeriesScope === 'CURRENT'
-                        ? 'border-blue-600 bg-blue-50 text-blue-700'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                        : 'border-slate-200 bg-[var(--surface-card)] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                     }`}
                   >
                     Chỉ sửa buổi này
@@ -1716,8 +2794,8 @@ function WorkspaceContent() {
                     onClick={() => setEditSeriesScope('ALL')}
                     className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
                       editSeriesScope === 'ALL'
-                        ? 'border-blue-600 bg-blue-50 text-blue-700'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                        : 'border-slate-200 bg-[var(--surface-card)] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
                     }`}
                   >
                     Sửa cả chuỗi tháng
@@ -1728,7 +2806,7 @@ function WorkspaceContent() {
                 <button
                   type="button"
                   onClick={() => setEditingTask(null)}
-                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
                   Hủy
                 </button>
@@ -1747,26 +2825,26 @@ function WorkspaceContent() {
       {/* TASK LINKED NOTES MODAL */}
       {linkModalTask && (
         <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="animate-modal-in w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-                <Link2 className="h-4.5 w-4.5 text-blue-600" strokeWidth={2} />
-                Ghi chú của &ldquo;{linkModalTask.title}&rdquo;
+          <div className="animate-modal-in max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 shadow-xl sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
+                <Link2 className="h-4.5 w-4.5 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={2} />
+                <span className="truncate">Ghi chú của &ldquo;{linkModalTask.title}&rdquo;</span>
               </h2>
               <button
                 type="button"
                 onClick={() => setLinkModalTask(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
               >
                 <X className="h-5 w-5" strokeWidth={1.75} />
               </button>
             </div>
 
-            <div className="mb-4 flex items-center gap-2">
+            <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
               <select
                 value={selectedNoteId}
                 onChange={(e) => setSelectedNoteId(e.target.value)}
-                className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none"
+                className="w-full min-w-0 flex-1 rounded-lg border border-slate-300 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 <option value="">Chọn ghi chú để gắn...</option>
                 {notesList.items
@@ -1781,45 +2859,51 @@ function WorkspaceContent() {
                 type="button"
                 disabled={!selectedNoteId}
                 onClick={handleLinkNote}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
               >
                 <Plus className="h-4 w-4" strokeWidth={2} />
                 Gắn
               </button>
             </div>
 
-            <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+            <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-950/50">
               {linkedNotes.length === 0 ? (
-                <p className="py-6 text-center text-sm text-slate-500">
+                <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">
                   Chưa có ghi chú nào được gắn với công việc này.
                 </p>
               ) : (
                 <ul className="space-y-2">
-                  {linkedNotes.map((note) => (
-                    <li
-                      key={note.id}
-                      className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3"
-                    >
-                      <div>
-                        <p className="text-sm font-semibold text-slate-900">
-                          {note.title}
-                        </p>
-                        {note.body && (
-                          <p className="mt-1 text-xs text-slate-600">{note.body}</p>
-                        )}
-                        <p className="mt-1.5 text-[11px] text-slate-400">
-                          {formatDateTimeVi(note.startsAt)}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleUnlinkNote(note.id)}
-                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-rose-600 hover:border-rose-200 hover:bg-rose-50"
+                  {linkedNotes.map((note) => {
+                    const preview = stripHtmlPreview(note.body, 110);
+                    return (
+                      <li
+                        key={note.id}
+                        className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 bg-[var(--surface-card)] p-3 dark:border-slate-800 dark:bg-slate-900"
                       >
-                        Gỡ liên kết
-                      </button>
-                    </li>
-                  ))}
+                        <div>
+                          <Link
+                            href={`/notes/${note.id}`}
+                            className="text-sm font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100"
+                          >
+                            {note.title}
+                          </Link>
+                          {preview && (
+                            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">{preview}</p>
+                          )}
+                          <p className="mt-1.5 text-[11px] text-slate-400">
+                            {formatDateTimeVi(note.startsAt)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleUnlinkNote(note.id)}
+                          className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-rose-600 hover:border-rose-200 hover:bg-rose-50 dark:border-slate-700 dark:text-rose-400"
+                        >
+                          Gỡ liên kết
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -1827,23 +2911,23 @@ function WorkspaceContent() {
         </div>
       )}
 
-      {/* CONFIRM SIGN OUT MODAL */}
+      {/* CHANGE PASSWORD MODAL */}
       {changePasswordOpen && (
         <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="animate-modal-in w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+          <div className="animate-modal-in w-full max-w-md rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
                   <KeyRound className="h-4 w-4" strokeWidth={1.75} />
                 </span>
-                <h2 className="text-base font-semibold text-slate-900">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                   Đổi mật khẩu
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setChangePasswordOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" strokeWidth={1.75} />
               </button>
@@ -1857,25 +2941,26 @@ function WorkspaceContent() {
         </div>
       )}
 
+      {/* SIGN OUT MODAL */}
       {signOutConfirmOpen && (
         <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-3 flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
                 <LogOut className="h-5 w-5" strokeWidth={1.75} />
               </span>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                 Xác nhận đăng xuất
               </h2>
             </div>
-            <p className="mb-5 text-sm text-slate-600">
+            <p className="mb-5 text-sm text-slate-600 dark:text-slate-300">
               Bạn có chắc chắn muốn đăng xuất khỏi phiên làm việc hiện tại không?
             </p>
             <div className="flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setSignOutConfirmOpen(false)}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 Hủy
               </button>
@@ -1892,26 +2977,26 @@ function WorkspaceContent() {
         </div>
       )}
 
-      {/* CONFIRM DELETE MODAL */}
+      {/* CONFIRM RESTORE MODAL */}
       {restoreTarget && (
         <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-3 flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
                 <RotateCcw className="h-5 w-5" strokeWidth={1.75} />
               </span>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                 Xác nhận khôi phục
               </h2>
             </div>
-            <p className="mb-5 text-sm text-slate-600">
+            <p className="mb-5 text-sm text-slate-600 dark:text-slate-300">
               Bạn có muốn khôi phục ghi chú <strong>{restoreTarget.title}</strong> về danh sách <strong>Ghi chú</strong> không?
             </p>
             <div className="flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setRestoreTarget(null)}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 Hủy
               </button>
@@ -1928,21 +3013,22 @@ function WorkspaceContent() {
         </div>
       )}
 
+      {/* CONFIRM DELETE MODAL */}
       {deleteTarget && (
         <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="animate-modal-in w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+          <div className="animate-modal-in w-full max-w-sm rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-3 flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-50 text-rose-600">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
                 <AlertTriangle className="h-5 w-5" strokeWidth={1.75} />
               </span>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                 Xác nhận xóa
               </h2>
             </div>
-            <p className="mb-5 text-sm text-slate-600">
-              {deleteTarget.kind === 'note' ? (
+            <p className="mb-5 text-sm text-slate-600 dark:text-slate-300">
+              {deleteTarget.kind === 'note' || deleteTarget.kind === 'task' ? (
                 <>
-                  Ghi chú <strong>{deleteTarget.label}</strong> sẽ được chuyển vào{' '}
+                  Mục <strong>{deleteTarget.label}</strong> sẽ được chuyển vào{' '}
                   <strong>Kho lưu trữ</strong> và tự động xóa vĩnh viễn sau 30 ngày.
                 </>
               ) : (
@@ -1956,7 +3042,7 @@ function WorkspaceContent() {
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 Hủy
               </button>
@@ -1978,13 +3064,7 @@ function WorkspaceContent() {
 
 export default function WorkspacePage() {
   return (
-    <Suspense
-      fallback={
-        <main className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-600">
-          Đang tải...
-        </main>
-      }
-    >
+    <Suspense fallback={<WorkspaceSkeleton />}>
       <WorkspaceContent />
     </Suspense>
   );
