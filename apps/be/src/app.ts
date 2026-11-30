@@ -322,7 +322,7 @@ export async function createApp(options?: NestApplicationOptions) {
   const hasDbEnv = Boolean(
     process.env.DATABASE_URL?.trim() && process.env.REDIS_URL?.trim(),
   );
-  if (hasDbEnv) {
+  if (hasDbEnv && process.env.VERCEL === '1') {
     const pool = app.get<Pool>('PG_POOL', { strict: false });
     await runMigrations(pool);
   }
