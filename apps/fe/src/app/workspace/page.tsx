@@ -2491,7 +2491,6 @@ function WorkspaceContent() {
         loadingNotes={drawerLoadingNotes}
         onClose={() => setDrawerTask(null)}
         onProgressChange={handleProgressChange}
-        onEdit={(task) => openEditTaskModal(task)}
         onDelete={(task) =>
           setDeleteTarget({ kind: 'task', id: task.id, label: task.title })
         }
@@ -2502,10 +2501,6 @@ function WorkspaceContent() {
         onCreateSubtask={handleCreateSubtask}
         onToggleSubtask={handleToggleSubtask}
         onDeleteSubtask={handleDeleteSubtask}
-        onStartFocus={(taskId) => {
-          setFocusTaskId(taskId);
-          setFocusTimerOpen(true);
-        }}
       />
 
       <TagManagerModal

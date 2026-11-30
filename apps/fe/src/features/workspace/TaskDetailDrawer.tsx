@@ -6,12 +6,10 @@ import {
   Clock,
   ExternalLink,
   Link2,
-  Pencil,
   Plus,
   Repeat,
   Square,
   Tag,
-  Timer,
   Trash2,
   X,
 } from 'lucide-react';
@@ -37,7 +35,6 @@ interface TaskDetailDrawerProps {
   loadingNotes: boolean;
   onClose: () => void;
   onProgressChange: (taskId: string, progress: TaskProgress) => void;
-  onEdit: (task: TaskItem) => void;
   onDelete: (task: TaskItem) => void;
   onLinkNote: (taskId: string, noteId: string) => Promise<void>;
   onUnlinkNote: (taskId: string, noteId: string) => Promise<void>;
@@ -50,7 +47,6 @@ interface TaskDetailDrawerProps {
     isDone: boolean,
   ) => Promise<void>;
   onDeleteSubtask?: (taskId: string, subtaskId: string) => Promise<void>;
-  onStartFocus?: (taskId: string) => void;
 }
 
 export function TaskDetailDrawer(props: TaskDetailDrawerProps) {
@@ -66,7 +62,6 @@ function TaskDetailDrawerContent({
   loadingNotes,
   onClose,
   onProgressChange,
-  onEdit,
   onDelete,
   onLinkNote,
   onUnlinkNote,
@@ -75,7 +70,6 @@ function TaskDetailDrawerContent({
   onCreateSubtask,
   onToggleSubtask,
   onDeleteSubtask,
-  onStartFocus,
 }: TaskDetailDrawerProps & { task: TaskItem }) {
   const [selectedNoteId, setSelectedNoteId] = useState('');
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
@@ -413,7 +407,10 @@ function TaskDetailDrawerContent({
         </div>
 
         {/* Footer actions */}
-        <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900">
+        <div
+          className="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50/70 px-5 pt-3.5 dark:border-slate-800 dark:bg-slate-900"
+          style={{ paddingBottom: 'calc(1.375rem + env(safe-area-inset-bottom, 0px))' }}
+        >
           <button
             type="button"
             onClick={() => onDelete(task)}
@@ -423,26 +420,13 @@ function TaskDetailDrawerContent({
             Xóa công việc
           </button>
 
-          <div className="flex items-center gap-2">
-            {onStartFocus && (
-              <button
-                type="button"
-                onClick={() => onStartFocus(task.id)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300"
-              >
-                <Timer className="h-4 w-4" strokeWidth={1.75} />
-                Tập trung
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onEdit(task)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700"
-            >
-              <Pencil className="h-4 w-4" strokeWidth={1.75} />
-              Chỉnh sửa
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-slate-200 bg-[var(--surface-elevated)] px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            Đóng
+          </button>
         </div>
       </aside>
     </div>
