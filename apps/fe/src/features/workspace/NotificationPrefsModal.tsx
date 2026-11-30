@@ -1,6 +1,6 @@
 'use client';
 
-import { Bell, X } from 'lucide-react';
+import { AlertTriangle, Bell, Send, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiFetch } from '../../lib/api/client';
 import { useToast } from '../ui/ToastProvider';
@@ -10,6 +10,7 @@ export interface NotificationPrefs {
   dailyDigestHourVn: number;
   taskReminderMinutes: 0 | 15 | 30 | 60;
   taskDueReminderMinutes: 0 | 15 | 30 | 60;
+  smtpConfigured?: boolean;
 }
 
 interface NotificationPrefsModalProps {
@@ -31,8 +32,10 @@ function NotificationPrefsModalContent({ onClose }: { onClose: () => void }) {
   const [dailyDigestHourVn, setDailyDigestHourVn] = useState(7);
   const [taskReminderMinutes, setTaskReminderMinutes] = useState<0 | 15 | 30 | 60>(15);
   const [taskDueReminderMinutes, setTaskDueReminderMinutes] = useState<0 | 15 | 30 | 60>(15);
+  const [smtpConfigured, setSmtpConfigured] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [testingMail, setTestingMail] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -45,6 +48,9 @@ function NotificationPrefsModalContent({ onClose }: { onClose: () => void }) {
         setDailyDigestHourVn(prefs.dailyDigestHourVn);
         setTaskReminderMinutes(prefs.taskReminderMinutes);
         setTaskDueReminderMinutes(prefs.taskDueReminderMinutes ?? 15);
+        setSmtpConfigured(
+          typeof prefs.smtpConfigured === 'boolean' ? prefs.smtpConfigured : null,
+        );
         setLoading(false);
       })
       .catch(() => {
@@ -54,6 +60,23 @@ function NotificationPrefsModalContent({ onClose }: { onClose: () => void }) {
       active = false;
     };
   }, []);
+
+  async function handleTestMail() {
+    setTestingMail(true);
+    try {
+      const res = await apiFetch<{ ok: boolean; email: string }>(
+        '/accounts/me/notification-preferences/test',
+        { method: 'POST' },
+      );
+      toast.success(`Đã gửi email kiểm tra tới ${res.email}.`);
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : 'Không thể gửi email kiểm tra.',
+      );
+    } finally {
+      setTestingMail(false);
+    }
+  }
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
@@ -68,6 +91,9 @@ function NotificationPrefsModalContent({ onClose }: { onClose: () => void }) {
           taskDueReminderMinutes,
         },
       });
+      void apiFetch('/accounts/me/notification-preferences/dispatch', {
+        method: 'POST',
+      }).catch(() => {});
       toast.success('Đã lưu cài đặt nhắc việc qua email.');
       onClose();
     } catch (err: unknown) {
@@ -184,24 +210,44 @@ function NotificationPrefsModalContent({ onClose }: { onClose: () => void }) {
             </div>
 
             <p className="rounded-xl border border-blue-200/70 bg-blue-50/50 px-3 py-2 text-[11px] leading-relaxed text-slate-600 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-slate-300">
-              Hệ thống kiểm tra tự động mỗi 30 giây và gửi email tới địa chỉ tài khoản của bạn nếu công việc chưa ở trạng thái Hoàn thành.
+              Hệ thống kiểm tra tự động mỗi 30–45 giây khi ứng dụng hoạt động (hoặc qua Cron/Server luôn bật) và gửi email tới địa chỉ tài khoản của bạn nếu công việc chưa hoàn thành.
             </p>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2">
+            {smtpConfigured === false && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" strokeWidth={2} />
+                <span>
+                  Máy chủ production chưa cấu hình <code>SMTP_USER</code> / <code>SMTP_PASS</code> (App Password), nên email chưa thể gửi ra ngoài.
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <button
                 type="button"
-                onClick={onClose}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                disabled={testingMail || saving}
+                onClick={() => void handleTestMail()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-300"
               >
-                Hủy
+                <Send className="h-3.5 w-3.5" strokeWidth={1.75} />
+                {testingMail ? 'Đang gửi...' : 'Gửi mail thử'}
               </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-              >
-                {saving ? 'Đang lưu...' : 'Lưu cài đặt'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {saving ? 'Đang lưu...' : 'Lưu cài đặt'}
+                </button>
+              </div>
             </div>
           </form>
         )}

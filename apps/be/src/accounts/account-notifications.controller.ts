@@ -1,5 +1,19 @@
-import { Body, Controller, Get, Put, Req, UseGuards } from '@nestjs/common';
-import { ValidationAppException } from '../common/exceptions/domain-exceptions.js';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpStatus,
+  Inject,
+  Optional,
+  Post,
+  Put,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  AppException,
+  ValidationAppException,
+} from '../common/exceptions/domain-exceptions.js';
 import { RemindersService } from '../mail/reminders.service.js';
 import {
   AuthGuard,
@@ -18,11 +32,52 @@ const ALLOWED_REMINDER_MINUTES = new Set([0, 15, 30, 60]);
 @UseGuards(AuthGuard, CsrfGuard, RolesGuard)
 @Roles('USER', 'ADMIN')
 export class AccountNotificationsController {
-  constructor(private readonly remindersService: RemindersService) {}
+  constructor(
+    private readonly remindersService: RemindersService,
+    @Optional() @Inject('SMTP_CONFIGURED') private readonly smtpConfigured = false,
+  ) {}
 
   @Get()
   async getPreferences(@Req() req: AuthenticatedRequest) {
-    return this.remindersService.getPreferences(req.auth!.account.id);
+    const prefs = await this.remindersService.getPreferences(
+      req.auth!.account.id,
+    );
+    return {
+      ...prefs,
+      smtpConfigured: this.smtpConfigured,
+    };
+  }
+
+  @Post('dispatch')
+  async dispatchNow() {
+    const summary = await this.remindersService.dispatchDueRemindersThrottled();
+    return {
+      ...summary,
+      smtpConfigured: this.smtpConfigured,
+    };
+  }
+
+  @Post('test')
+  async sendTest(@Req() req: AuthenticatedRequest) {
+    if (!this.smtpConfigured) {
+      throw new ValidationAppException(
+        'Máy chủ chưa cấu hình SMTP_USER / SMTP_PASS nên không thể gửi email thực tế.',
+      );
+    }
+    try {
+      const email = await this.remindersService.sendTestNotification(
+        req.auth!.account.id,
+      );
+      return { ok: true, email, smtpConfigured: true };
+    } catch (err: unknown) {
+      throw new AppException(
+        HttpStatus.BAD_GATEWAY,
+        'EMAIL_DELIVERY_FAILED',
+        err instanceof Error
+          ? `Gửi email thất bại: ${err.message}`
+          : 'Không thể gửi email kiểm tra qua SMTP.',
+      );
+    }
   }
 
   @Put()

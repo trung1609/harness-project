@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   Controller,
@@ -6,6 +7,8 @@ import {
   Inject,
   Module,
   Optional,
+  Post,
+  Req,
   type DynamicModule,
   type NestApplicationOptions,
   type OnModuleDestroy,
@@ -13,6 +16,8 @@ import {
 import { NestFactory, Reflector } from '@nestjs/core';
 import type { Redis } from 'ioredis';
 import type { Pool } from 'pg';
+import { UnauthorizedAppException } from './common/exceptions/domain-exceptions.js';
+import { runMigrations } from './db/migrate.js';
 import { AccountsRepository } from './accounts/accounts.repository.js';
 import { AccountNotificationsController } from './accounts/account-notifications.controller.js';
 import { AdminUsersController } from './accounts/admin-users.controller.js';
@@ -72,6 +77,46 @@ class HealthController {
   @Get()
   check() {
     return { status: 'ok' };
+  }
+}
+
+function secretsMatch(expected: string, actual: string): boolean {
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(actual, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+@Controller('ops/reminders')
+class OpsRemindersController {
+  constructor(private readonly remindersService: RemindersService) {}
+
+  private assertAuthorized(req: IncomingMessage) {
+    const expected = process.env.CRON_SECRET?.trim();
+    if (!expected) {
+      throw new UnauthorizedAppException('CRON_SECRET is not configured');
+    }
+    const authHeader = req.headers.authorization;
+    const rawAuth = Array.isArray(authHeader) ? authHeader[0] : authHeader;
+    const cronHeader = req.headers['x-cron-secret'];
+    const rawCron = Array.isArray(cronHeader) ? cronHeader[0] : cronHeader;
+    const token = rawAuth?.startsWith('Bearer ')
+      ? rawAuth.slice('Bearer '.length).trim()
+      : (rawCron?.trim() ?? '');
+    if (!token || !secretsMatch(expected, token)) {
+      throw new UnauthorizedAppException('Invalid cron secret');
+    }
+  }
+
+  @Get('dispatch')
+  async dispatchGet(@Req() req: IncomingMessage) {
+    this.assertAuthorized(req);
+    return this.remindersService.dispatchDueRemindersThrottled();
+  }
+
+  @Post('dispatch')
+  async dispatchPost(@Req() req: IncomingMessage) {
+    this.assertAuthorized(req);
+    return this.remindersService.dispatchDueRemindersThrottled();
   }
 }
 
@@ -239,6 +284,7 @@ class AppModule implements OnModuleDestroy {
         SupportController,
         AdminUsersController,
         AccountNotificationsController,
+        OpsRemindersController,
         TagsController,
         InsightsController,
         ExportsController,
@@ -246,6 +292,7 @@ class AppModule implements OnModuleDestroy {
       providers: [
         { provide: 'PG_POOL', useValue: pool },
         { provide: 'REDIS_CLIENT', useValue: redis },
+        { provide: 'SMTP_CONFIGURED', useValue: Boolean(smtpSender) },
         { provide: CSRF_SECRET_TOKEN, useValue: csrfSecret },
         { provide: CSRF_GUARD_SECRET, useValue: csrfSecret },
         { provide: COOKIE_SECURE_TOKEN, useValue: secureCookies },
@@ -272,6 +319,13 @@ class AppModule implements OnModuleDestroy {
 
 export async function createApp(options?: NestApplicationOptions) {
   const app = await NestFactory.create(AppModule.register(), options);
+  const hasDbEnv = Boolean(
+    process.env.DATABASE_URL?.trim() && process.env.REDIS_URL?.trim(),
+  );
+  if (hasDbEnv) {
+    const pool = app.get<Pool>('PG_POOL', { strict: false });
+    await runMigrations(pool);
+  }
   app.setGlobalPrefix('api/v1');
   app.useGlobalFilters(new AppExceptionFilter());
   return app;

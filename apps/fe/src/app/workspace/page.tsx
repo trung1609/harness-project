@@ -100,6 +100,7 @@ import {
   statusAccentBorder,
   statusBadgeClass,
 } from '../../features/workspace/ui-tokens';
+import { apiFetch } from '../../lib/api/client';
 
 const authApi = createAuthApiClient();
 const authWorkflow = createAuthWorkflow(authApi);
@@ -360,6 +361,25 @@ function WorkspaceContent() {
       }
     }, 12 * 60 * 1000);
     return () => window.clearInterval(intervalId);
+  }, [sessionState]);
+
+  // Trigger throttled email reminder check on Vercel serverless while workspace is open
+  useEffect(() => {
+    if (sessionState !== 'ready') return;
+    const triggerDispatch = () => {
+      if (document.visibilityState === 'visible') {
+        void apiFetch('/accounts/me/notification-preferences/dispatch', {
+          method: 'POST',
+        }).catch(() => {});
+      }
+    };
+    triggerDispatch();
+    const intervalId = window.setInterval(triggerDispatch, 45_000);
+    document.addEventListener('visibilitychange', triggerDispatch);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', triggerDispatch);
+    };
   }, [sessionState]);
 
   const openCreateModalForDate = useCallback(

@@ -30,10 +30,71 @@ function toVietnamClock(now: Date): { dateStr: string; hour: number } {
  * Manages user email notification preferences and dispatches idempotent daily digests and task reminders.
  */
 export class RemindersService {
+  private lastDispatchAtMs = 0;
+  private inFlightDispatch: Promise<{
+    digestsSent: number;
+    remindersSent: number;
+    dueRemindersSent: number;
+    failed: number;
+  }> | null = null;
+
   constructor(
     private readonly pool: Pool,
     private readonly mailSender: SupportMailSender,
   ) {}
+
+  async dispatchDueRemindersThrottled(
+    now: Date = new Date(),
+    minIntervalMs: number = 25_000,
+  ): Promise<{
+    digestsSent: number;
+    remindersSent: number;
+    dueRemindersSent: number;
+    failed: number;
+    skipped?: boolean;
+  }> {
+    if (this.inFlightDispatch) {
+      return this.inFlightDispatch;
+    }
+    if (now.getTime() - this.lastDispatchAtMs < minIntervalMs) {
+      return {
+        digestsSent: 0,
+        remindersSent: 0,
+        dueRemindersSent: 0,
+        failed: 0,
+        skipped: true,
+      };
+    }
+
+    this.lastDispatchAtMs = now.getTime();
+    this.inFlightDispatch = this.dispatchDueReminders(now).finally(() => {
+      this.inFlightDispatch = null;
+    });
+    return this.inFlightDispatch;
+  }
+
+  async sendTestNotification(accountId: string, now: Date = new Date()): Promise<string> {
+    const res = await this.pool.query<{ email: string }>(
+      `SELECT email
+       FROM accounts
+       WHERE id = $1 AND activated_at IS NOT NULL AND locked_at IS NULL`,
+      [accountId],
+    );
+    const email = res.rows[0]?.email;
+    if (!email) {
+      throw new Error('Active account email not found');
+    }
+    const vnClock = new Date(now.getTime() + VIETNAM_OFFSET_MS)
+      .toISOString()
+      .slice(0, 16)
+      .replace('T', ' ');
+    await this.mailSender.sendSupportNotification(
+      email,
+      'Kiểm tra hệ thống nhắc việc Sổ tay cá nhân',
+      `Xin chào,\n\nĐây là email kiểm tra gửi từ hệ thống nhắc việc Sổ tay cá nhân lúc ${vnClock} (giờ Việt Nam).\nNếu bạn nhận được thư này, cấu hình gửi mail nhắc việc đang hoạt động bình thường.`,
+    );
+    return email;
+  }
 
   async getPreferences(accountId: string): Promise<NotificationPreferences> {
     const res = await this.pool.query<{
@@ -169,8 +230,12 @@ export class RemindersService {
         );
         await this.markJobStatus(claimed, 'SENT');
         digestsSent += 1;
-      } catch {
-        await this.markJobStatus(claimed, 'PENDING');
+      } catch (err: unknown) {
+        console.error(
+          '[reminders] Failed to send daily digest:',
+          err instanceof Error ? err.message : 'Unknown error',
+        );
+        await this.markJobRetry(claimed, now);
         failed += 1;
       }
     }
@@ -232,7 +297,7 @@ export class RemindersService {
           '[reminders] Failed to send start reminder:',
           err instanceof Error ? err.message : 'Unknown error',
         );
-        await this.markJobStatus(claimed, 'PENDING');
+        await this.markJobRetry(claimed, now);
         failed += 1;
       }
     }
@@ -294,7 +359,7 @@ export class RemindersService {
           '[reminders] Failed to send due reminder:',
           err instanceof Error ? err.message : 'Unknown error',
         );
-        await this.markJobStatus(claimed, 'PENDING');
+        await this.markJobRetry(claimed, now);
         failed += 1;
       }
     }
@@ -312,7 +377,13 @@ export class RemindersService {
       `INSERT INTO notification_jobs
          (id, event_id, notification_type, account_id, status, attempt_count, next_attempt_at)
        VALUES ($1, $2, $3, $4, 'PENDING', 1, NOW())
-       ON CONFLICT (event_id) DO NOTHING
+       ON CONFLICT (event_id) DO UPDATE
+       SET attempt_count = notification_jobs.attempt_count + 1,
+           next_attempt_at = NOW(),
+           updated_at = NOW()
+       WHERE notification_jobs.status = 'PENDING'
+         AND notification_jobs.next_attempt_at <= NOW()
+         AND notification_jobs.attempt_count < 5
        RETURNING id`,
       [jobId, eventId, notificationType, accountId],
     );
@@ -323,6 +394,16 @@ export class RemindersService {
     await this.pool.query(
       `UPDATE notification_jobs SET status = $2, updated_at = NOW() WHERE id = $1`,
       [jobId, status],
+    );
+  }
+
+  private async markJobRetry(jobId: string, now: Date): Promise<void> {
+    const nextAttempt = new Date(now.getTime() + 60_000);
+    await this.pool.query(
+      `UPDATE notification_jobs
+       SET status = 'PENDING', next_attempt_at = $2::timestamptz, updated_at = NOW()
+       WHERE id = $1`,
+      [jobId, nextAttempt],
     );
   }
 }

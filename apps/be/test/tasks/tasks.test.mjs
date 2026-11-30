@@ -343,6 +343,43 @@ test('AC-01, AC-02, AC-04, AC-10, AC-11, AC-16, AC-18: tasks status, Vietnam mid
       false,
     );
 
+    // Transient SMTP failure schedules retry instead of getting permanently stuck in PENDING
+    let shouldFailReminder = true;
+    const flakyMailSender = {
+      async sendSupportNotification(to, subject, body) {
+        if (shouldFailReminder) {
+          throw new Error('Transient SMTP outage');
+        }
+        sentNotifications.push({ to, subject, body });
+      },
+    };
+    const flakyReminders = new RemindersService(pool, flakyMailSender);
+    await service.createTask(ownerA, {
+      title: 'Flaky Mail Task',
+      scheduledDate: '2026-11-29',
+      startTime: '10:00',
+      endTime: '11:00',
+    });
+    const firstAttempt = await flakyReminders.dispatchDueReminders(
+      new Date('2026-11-29T09:45:00+07:00'),
+    );
+    assert.ok(firstAttempt.failed >= 1);
+
+    await pool.query(
+      `UPDATE notification_jobs
+       SET next_attempt_at = NOW() - INTERVAL '5 seconds'
+       WHERE account_id = $1 AND notification_type = 'TASK_REMINDER' AND status = 'PENDING'`,
+      [ownerA],
+    );
+    shouldFailReminder = false;
+    const retryAttempt = await flakyReminders.dispatchDueReminders(
+      new Date('2026-11-29T09:46:30+07:00'),
+    );
+    assert.ok(retryAttempt.remindersSent >= 1);
+    assert.ok(
+      sentNotifications.some((n) => n.subject.includes('Sắp bắt đầu: Flaky Mail Task')),
+    );
+
     // Focus session start + elapsed update without requiring a taskId
     const started = await insightsService.startFocusSession(
       ownerA,
