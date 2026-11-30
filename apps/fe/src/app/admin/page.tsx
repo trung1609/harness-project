@@ -377,7 +377,7 @@ export default function AdminPage() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-4 sm:p-8">
+      <main className="min-w-0 flex-1 p-4 sm:p-8">
         <div className="mx-auto max-w-6xl space-y-6">
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div>

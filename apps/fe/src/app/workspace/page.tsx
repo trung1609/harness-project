@@ -1135,7 +1135,7 @@ function WorkspaceContent() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-screen-2xl px-3 py-4 sm:px-6 sm:py-7">
+      <main className="mx-auto w-full min-w-0 max-w-screen-2xl overflow-x-clip px-3 py-4 sm:px-6 sm:py-7">
         {/* KPI summary strip */}
         <section className="mb-5 grid grid-cols-2 gap-2.5 sm:mb-6 sm:grid-cols-4 sm:gap-4">
           <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
@@ -1376,7 +1376,7 @@ function WorkspaceContent() {
                 onSelectTask={(task) => void openTaskDrawer(task)}
               />
             ) : (
-              <div className="overflow-x-auto pb-2">
+              <div className="w-full max-w-full overflow-x-auto pb-2">
                 <section className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-4 xl:min-w-[1260px] xl:grid-cols-7">
                   {(weekData?.dates ?? []).map((dateStr) => {
                     const dayTasks = visibleWeekTasks.filter(
@@ -1410,7 +1410,7 @@ function WorkspaceContent() {
                           e.preventDefault();
                           void handleDropTaskOnDate(dateStr);
                         }}
-                        className={`flex min-h-[120px] flex-col rounded-xl border bg-[var(--surface-card)] p-3.5 transition-all md:min-h-[240px] dark:bg-slate-900 ${
+                        className={`flex min-w-0 min-h-[120px] flex-col rounded-xl border bg-[var(--surface-card)] p-3.5 transition-all md:min-h-[240px] dark:bg-slate-900 ${
                           dragOverDate === dateStr
                             ? 'border-blue-500 bg-blue-50/50 ring-2 ring-blue-400/50 dark:bg-blue-950/30'
                             : isToday
@@ -1490,7 +1490,7 @@ function WorkspaceContent() {
                                       className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-300 transition-colors group-hover:text-slate-400 dark:text-slate-600"
                                       strokeWidth={1.75}
                                     />
-                                    <p className="font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400">
+                                    <p className="min-w-0 break-words font-semibold leading-snug text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400">
                                       {task.title}
                                     </p>
                                   </button>
@@ -1607,7 +1607,7 @@ function WorkspaceContent() {
 
         {/* TAB 2: TASKS LIST */}
         {tab === 'tasks' && (
-          <section className="rounded-xl border border-slate-200 bg-[var(--surface-card)] p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+          <section className="min-w-0 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-4 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h1 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                 Danh sách công việc ({tasksList.totalItems})
@@ -1765,7 +1765,7 @@ function WorkspaceContent() {
                         e.preventDefault();
                         void handleDropTaskOnProgress(col.value);
                       }}
-                      className={`flex min-h-[240px] flex-col rounded-xl border p-3.5 transition-all ${
+                      className={`flex min-w-0 min-h-[240px] flex-col rounded-xl border p-3.5 transition-all ${
                         isOver
                           ? 'border-blue-500 bg-blue-50/50 ring-2 ring-blue-400/50 dark:bg-blue-950/30'
                           : 'border-slate-200 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-950/40'
@@ -1816,7 +1816,7 @@ function WorkspaceContent() {
                                     className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-300 group-hover:text-slate-400 dark:text-slate-600"
                                     strokeWidth={1.75}
                                   />
-                                  <p className="font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100">
+                                  <p className="min-w-0 break-words font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100">
                                     {task.title}
                                   </p>
                                 </button>
@@ -1867,7 +1867,7 @@ function WorkspaceContent() {
                     <button
                       type="button"
                       onClick={() => void openTaskDrawer(task)}
-                      className="min-w-0 flex-1 space-y-1 text-left"
+                      className="w-full min-w-0 flex-1 space-y-1 text-left"
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="break-words font-medium text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400">
@@ -1974,7 +1974,7 @@ function WorkspaceContent() {
 
         {/* TAB 3: NOTES */}
         {tab === 'notes' && (
-          <section className="rounded-xl border border-slate-200 bg-[var(--surface-card)] p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+          <section className="min-w-0 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-4 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
@@ -2147,7 +2147,7 @@ function WorkspaceContent() {
                   return (
                     <li
                       key={note.id}
-                      className={`flex flex-col justify-between rounded-xl border bg-[var(--surface-card)] p-4 shadow-2xs transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md dark:bg-slate-900 dark:hover:border-blue-700 ${
+                      className={`flex min-w-0 flex-col justify-between rounded-xl border bg-[var(--surface-card)] p-4 shadow-2xs transition-all hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md dark:bg-slate-900 dark:hover:border-blue-700 ${
                         note.isPinned
                           ? 'border-blue-300 ring-1 ring-blue-100 dark:border-blue-800 dark:ring-blue-950/60'
                           : 'border-slate-200 dark:border-slate-800'
@@ -2157,7 +2157,7 @@ function WorkspaceContent() {
                         <div className="flex items-start justify-between gap-2">
                           <Link
                             href={`/notes/${note.id}`}
-                            className="text-sm font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
+                            className="min-w-0 flex-1 break-words text-sm font-semibold text-slate-900 hover:text-blue-600 dark:text-slate-100 dark:hover:text-blue-400"
                           >
                             {note.title}
                           </Link>
@@ -2333,11 +2333,11 @@ function WorkspaceContent() {
                   return (
                     <li
                       key={note.id}
-                      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-5 dark:border-slate-800 dark:bg-slate-900"
+                      className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900"
                     >
-                      <div>
+                      <div className="min-w-0">
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          <h3 className="min-w-0 flex-1 break-words text-sm font-semibold text-slate-900 dark:text-slate-100">
                             {note.title}
                           </h3>
                           <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/60 dark:text-amber-300">
@@ -2406,11 +2406,11 @@ function WorkspaceContent() {
                   return (
                     <li
                       key={task.id}
-                      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-5 dark:border-slate-800 dark:bg-slate-900"
+                      className="flex min-w-0 flex-col justify-between rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900"
                     >
-                      <div>
+                      <div className="min-w-0">
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          <h3 className="min-w-0 flex-1 break-words text-sm font-semibold text-slate-900 dark:text-slate-100">
                             {task.title}
                           </h3>
                           <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/60 dark:text-amber-300">

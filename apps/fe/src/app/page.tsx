@@ -54,7 +54,7 @@ export default function HomePage() {
         {/* Hero Section */}
         <section className="mx-auto max-w-6xl px-4 pt-12 pb-16 sm:px-6 sm:pt-20 sm:pb-24">
           <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
-            <div className="lg:col-span-6">
+            <div className="min-w-0 lg:col-span-6">
               <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300">
                 <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
                 Không gian làm việc &amp; ghi chú theo giờ Việt Nam
@@ -110,7 +110,7 @@ export default function HomePage() {
             </div>
 
             {/* Clean Workspace Preview Card */}
-            <div className="lg:col-span-6">
+            <div className="min-w-0 lg:col-span-6">
               <div className="rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3.5 dark:border-slate-800">
                   <div className="flex items-center gap-2">

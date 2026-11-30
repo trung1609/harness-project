@@ -402,7 +402,7 @@ function NoteEditorContent() {
         </div>
 
         {!focusMode && !loading && (
-          <aside className="space-y-5 lg:sticky lg:top-20 lg:self-start">
+          <aside className="min-w-0 space-y-5 lg:sticky lg:top-20 lg:self-start">
             {/* Tags panel */}
             {!isNew && (
               <section className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/70">

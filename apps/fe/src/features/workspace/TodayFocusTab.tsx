@@ -59,9 +59,9 @@ export function TodayFocusTab({
     totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-5 sm:space-y-6">
       {/* Daily banner & progress bar */}
-      <section className="rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+      <section className="min-w-0 rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300">
@@ -107,11 +107,11 @@ export function TodayFocusTab({
         </div>
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid min-w-0 gap-5 sm:gap-6 lg:grid-cols-3">
         {/* Left 2 columns: Today schedule + Overdue */}
-        <div className="space-y-6 lg:col-span-2">
-          <section className="rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-5 dark:border-slate-800 dark:bg-slate-900">
-            <div className="mb-4 flex items-center justify-between">
+        <div className="min-w-0 space-y-5 sm:space-y-6 lg:col-span-2">
+          <section className="min-w-0 rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
                 <CalendarDays className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
                 Lịch trình hôm nay
@@ -156,7 +156,7 @@ export function TodayFocusTab({
                   return (
                     <li
                       key={task.id}
-                      className={`flex flex-col gap-2.5 rounded-xl border border-l-4 border-slate-200 bg-[var(--surface-elevated)] p-3.5 transition-colors hover:border-blue-300 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-blue-700 ${statusAccentBorder(task.displayStatus)} ${
+                      className={`flex min-w-0 flex-col gap-2.5 rounded-xl border border-l-4 border-slate-200 bg-[var(--surface-elevated)] p-3.5 transition-colors hover:border-blue-300 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-blue-700 ${statusAccentBorder(task.displayStatus)} ${
                         isActiveSlot
                           ? 'ring-2 ring-blue-500/20 bg-blue-50/40 dark:bg-blue-950/20'
                           : ''
@@ -165,7 +165,7 @@ export function TodayFocusTab({
                       <button
                         type="button"
                         onClick={() => onSelectTask(task)}
-                        className="min-w-0 flex-1 text-left"
+                        className="w-full min-w-0 flex-1 text-left"
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -183,7 +183,7 @@ export function TodayFocusTab({
                             {formatTaskStatusLabel(task.displayStatus, task.lateDays)}
                           </span>
                         </div>
-                        <p className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <p className="mt-1 break-words text-sm font-semibold text-slate-900 dark:text-slate-100">
                           {task.title}
                         </p>
                       </button>
@@ -216,23 +216,23 @@ export function TodayFocusTab({
           </section>
 
           {overdueTasks.length > 0 && (
-            <section className="rounded-2xl border border-rose-200 bg-rose-50/40 p-5 dark:border-rose-900/50 dark:bg-rose-950/20">
+            <section className="min-w-0 rounded-2xl border border-rose-200 bg-rose-50/40 p-4 sm:p-5 dark:border-rose-900/50 dark:bg-rose-950/20">
               <h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-rose-800 dark:text-rose-300">
-                <AlertCircle className="h-4.5 w-4.5" strokeWidth={1.75} />
+                <AlertCircle className="h-4.5 w-4.5 shrink-0" strokeWidth={1.75} />
                 Việc quá hạn cần xử lý ({overdueTasks.length})
               </h3>
               <ul className="space-y-2">
                 {overdueTasks.slice(0, 6).map((task) => (
                   <li
                     key={task.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-[var(--surface-card)] p-3 dark:border-rose-900/50 dark:bg-slate-900"
+                    className="flex min-w-0 flex-col gap-2 rounded-xl border border-rose-200 bg-[var(--surface-card)] p-3 sm:flex-row sm:items-center sm:justify-between dark:border-rose-900/50 dark:bg-slate-900"
                   >
                     <button
                       type="button"
                       onClick={() => onSelectTask(task)}
-                      className="min-w-0 flex-1 text-left"
+                      className="w-full min-w-0 flex-1 text-left"
                     >
-                      <p className="truncate text-sm font-medium text-slate-900 dark:text-slate-100">
+                      <p className="break-words text-sm font-medium text-slate-900 dark:text-slate-100">
                         {task.title}
                       </p>
                       <p className="mt-0.5 text-xs text-rose-600 dark:text-rose-400">
@@ -243,7 +243,7 @@ export function TodayFocusTab({
                     <button
                       type="button"
                       onClick={() => onProgressChange(task.id, 'DONE')}
-                      className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+                      className="shrink-0 self-start rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 sm:self-auto"
                     >
                       Hoàn thành
                     </button>
@@ -255,8 +255,8 @@ export function TodayFocusTab({
         </div>
 
         {/* Right column: Recent notes */}
-        <section className="rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-4 flex items-center justify-between">
+        <section className="min-w-0 rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
               <FileText className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
               Ghi chú gần đây

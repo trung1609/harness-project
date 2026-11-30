@@ -241,9 +241,9 @@ function TagManagerModalContent({
           </div>
         </form>
 
-        <div className="grid min-h-0 flex-1 gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
+        <div className="grid min-h-0 min-w-0 flex-1 gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
           {/* Left pane: Tags list */}
-          <div className="flex min-h-0 flex-col rounded-xl border border-slate-200 bg-slate-50/50 p-2.5 dark:border-slate-800 dark:bg-slate-950/50">
+          <div className="flex min-h-0 min-w-0 flex-col rounded-xl border border-slate-200 bg-slate-50/50 p-2.5 dark:border-slate-800 dark:bg-slate-950/50">
             <p className="mb-2 px-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
               Danh sách thẻ ({tags.length})
             </p>
@@ -298,7 +298,7 @@ function TagManagerModalContent({
           </div>
 
           {/* Right pane: Attach existing notes to activeTag */}
-          <div className="flex min-h-0 flex-col rounded-xl border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-950/50">
+          <div className="flex min-h-0 min-w-0 flex-col rounded-xl border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-950/50">
             {activeTag ? (
               <>
                 <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
