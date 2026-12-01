@@ -112,7 +112,7 @@ test('chat requests use authenticated routes, encoded IDs and distinct action pa
   ]);
 });
 
-test('a failed send reuses its request ID and appends the turn once on retry', async () => {
+test('sending pushes the user message up immediately and retry reuses clientMessageId without duplicating it', async () => {
   const messages = [];
   let creations = 0;
   const { session } = await setup(async (url, init) => {
@@ -127,11 +127,14 @@ test('a failed send reuses its request ID and appends the turn once on retry', a
 
   session.setDraft('  Tạo công việc học NestJS  ');
   await session.sendMessage();
-  assert.equal(session.getSnapshot().draft, '  Tạo công việc học NestJS  ');
-  assert.equal(session.getSnapshot().messages.length, 0);
+  assert.equal(session.getSnapshot().draft, '');
+  assert.deepEqual(session.getSnapshot().messages.map((m) => [m.role, m.content]), [
+    ['user', 'Tạo công việc học NestJS'],
+  ]);
   assert.equal(session.getSnapshot().error.kind, 'request');
+  assert.equal(session.getSnapshot().canRetry, true);
 
-  await session.sendMessage();
+  await session.retryMessage();
   assert.equal(creations, 1);
   assert.deepEqual(messages, [
     { message: 'Tạo công việc học NestJS', clientMessageId: 'message-1' },
@@ -139,6 +142,7 @@ test('a failed send reuses its request ID and appends the turn once on retry', a
   ]);
   assert.deepEqual(session.getSnapshot().messages.map((message) => message.role), ['user', 'assistant']);
   assert.equal(session.getSnapshot().draft, '');
+  assert.equal(session.getSnapshot().canRetry, false);
 });
 
 test('typing agreement preserves a proposal and only a successful explicit confirmation refreshes tasks', async () => {
@@ -267,10 +271,14 @@ test('an update preview shows changes measured in seconds and specifies recurrin
   assert.match(markup, /Chỉ sửa lần xuất hiện này trong chuỗi lặp/u);
 });
 
-test('disabled chat reports its state and preserves the draft', async () => {
+test('disabled chat moves submitted message up, reports its state and allows retry', async () => {
   const { session } = await setup(async () => json(503, { code: 'CHAT_DISABLED' }));
   session.setDraft('Công việc hôm nay');
   await session.sendMessage();
   assert.equal(session.getSnapshot().error.message, 'Trợ lý chưa được bật trong ứng dụng.');
-  assert.equal(session.getSnapshot().draft, 'Công việc hôm nay');
+  assert.equal(session.getSnapshot().draft, '');
+  assert.deepEqual(session.getSnapshot().messages.map((m) => [m.role, m.content]), [
+    ['user', 'Công việc hôm nay'],
+  ]);
+  assert.equal(session.getSnapshot().canRetry, true);
 });

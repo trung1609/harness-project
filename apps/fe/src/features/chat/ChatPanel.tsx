@@ -64,7 +64,7 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
 
   const [session] = useState(() => createChatSession(chatApi));
   const [open, setOpen] = useState(false);
-  const { action, confirmationUncertain, draft, error, messages, operation } = useSyncExternalStore(
+  const { action, canRetry, confirmationUncertain, draft, error, messages, operation } = useSyncExternalStore(
     session.subscribe, session.getSnapshot, session.getSnapshot,
   );
   const dialogId = useId();
@@ -197,6 +197,19 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
               <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">
                 <p role="alert">{error.message}</p>
                 {sessionFailed && <Link href="/login" className="mt-2 inline-block font-medium underline">Đăng nhập lại</Link>}
+                {!sessionFailed && canRetry && (
+                  <button
+                    type="button"
+                    disabled={operation !== null}
+                    onClick={() => {
+                      void session.retryMessage();
+                      composerRef.current?.focus();
+                    }}
+                    className="mt-2 inline-flex min-h-8 items-center rounded-md border border-rose-300 bg-white px-2.5 py-1 text-xs font-medium text-rose-800 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50 dark:border-rose-800 dark:bg-rose-900/40 dark:text-rose-200 dark:hover:bg-rose-900"
+                  >
+                    Thử lại
+                  </button>
+                )}
               </div>
             )}
           </div>

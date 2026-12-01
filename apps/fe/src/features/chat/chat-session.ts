@@ -13,6 +13,7 @@ interface ChatSessionState {
   draft: string;
   operation: ChatOperation | null;
   error: ChatIssue | null;
+  canRetry: boolean;
   confirmationUncertain: boolean;
 }
 
@@ -23,6 +24,7 @@ const initialState: ChatSessionState = {
   draft: '',
   operation: null,
   error: null,
+  canRetry: false,
   confirmationUncertain: false,
 };
 
@@ -88,6 +90,43 @@ export function createChatSession(
     if (Date.parse(action.expiresAt) <= Date.now()) settleAction(action, 'EXPIRED');
   }
 
+  async function dispatchSend(input: ChatMessageInput, initialGeneration: number) {
+    let { conversationId } = state;
+    try {
+      if (!conversationId) {
+        conversationId = (await api.createConversation()).id;
+        if (generation !== initialGeneration) return;
+        update({ conversationId });
+      }
+      const reply = await api.sendMessage(conversationId, input);
+      if (generation !== initialGeneration) return;
+      retryMessage = null;
+      const actionChanged = reply.action !== undefined && reply.action.id !== state.action?.id;
+      update({
+        messages: [
+          ...state.messages,
+          { role: 'assistant', content: reply.reply, kind: reply.kind, sources: reply.sources },
+        ],
+        action: reply.action ?? state.action,
+        confirmationUncertain: !actionChanged && state.confirmationUncertain,
+        operation: null,
+        canRetry: false,
+      });
+    } catch (error) {
+      if (generation !== initialGeneration) return;
+      if (isSessionFailure(error)) {
+        reset('', sessionIssue);
+      } else if (conversationId && error instanceof ApiError && (error.status === 404 || error.status === 410)) {
+        reset(input.message, {
+          kind: 'request',
+          message: 'Cuộc trò chuyện đã hết hạn. Gửi lại tin nhắn để bắt đầu cuộc trò chuyện mới.',
+        });
+      } else {
+        update({ operation: null, error: requestIssue(error, 'sending'), canRetry: true });
+      }
+    }
+  }
+
   return {
     getSnapshot: () => state,
     subscribe(listener: () => void) {
@@ -107,47 +146,24 @@ export function createChatSession(
       if (state.operation || state.error?.kind === 'session' || !message || message.length > CHAT_MESSAGE_MAX_LENGTH) return;
 
       const initialGeneration = generation;
-      const input = retryMessage?.message === message
-        ? retryMessage
-        : { message, clientMessageId: newMessageId() };
+      const input = { message, clientMessageId: newMessageId() };
       retryMessage = input;
-      let { conversationId } = state;
-      update({ operation: 'sending', error: null });
+      update({
+        messages: [...state.messages, { role: 'user', content: input.message, clientMessageId: input.clientMessageId }],
+        draft: '',
+        operation: 'sending',
+        error: null,
+        canRetry: false,
+      });
+      await dispatchSend(input, initialGeneration);
+    },
+    async retryMessage() {
+      const input = retryMessage;
+      if (!input || state.operation || state.error?.kind === 'session') return;
 
-      try {
-        if (!conversationId) {
-          conversationId = (await api.createConversation()).id;
-          if (generation !== initialGeneration) return;
-          update({ conversationId });
-        }
-        const reply = await api.sendMessage(conversationId, input);
-        if (generation !== initialGeneration) return;
-        retryMessage = null;
-        const actionChanged = reply.action !== undefined && reply.action.id !== state.action?.id;
-        update({
-          messages: [
-            ...state.messages,
-            { role: 'user', content: input.message, clientMessageId: input.clientMessageId },
-            { role: 'assistant', content: reply.reply, kind: reply.kind, sources: reply.sources },
-          ],
-          action: reply.action ?? state.action,
-          confirmationUncertain: !actionChanged && state.confirmationUncertain,
-          draft: '',
-          operation: null,
-        });
-      } catch (error) {
-        if (generation !== initialGeneration) return;
-        if (isSessionFailure(error)) {
-          reset('', sessionIssue);
-        } else if (conversationId && error instanceof ApiError && (error.status === 404 || error.status === 410)) {
-          reset(state.draft, {
-            kind: 'request',
-            message: 'Cuộc trò chuyện đã hết hạn. Gửi lại tin nhắn để bắt đầu cuộc trò chuyện mới.',
-          });
-        } else {
-          update({ operation: null, error: requestIssue(error, 'sending') });
-        }
-      }
+      const initialGeneration = generation;
+      update({ operation: 'sending', error: null, canRetry: false });
+      await dispatchSend(input, initialGeneration);
     },
     async resolveAction(decision: 'confirm' | 'cancel', actionId: string, onTaskChanged?: () => void) {
       const { action } = state;
