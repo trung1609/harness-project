@@ -10,6 +10,7 @@ import {
   CalendarDays,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Circle,
@@ -25,7 +26,6 @@ import {
   List,
   LogOut,
   Moon,
-  MoreVertical,
   Pencil,
   Pin,
   PlayCircle,
@@ -38,6 +38,7 @@ import {
   Tag,
   Timer,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -222,7 +223,7 @@ function WorkspaceContent() {
     setFocusTimerOpen(true);
   }, []);
   const [notifPrefsOpen, setNotifPrefsOpen] = useState(false);
-  const [mobileHeaderMenuOpen, setMobileHeaderMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   // Archived notes & tasks state
   const [archivedPage, setArchivedPage] = useState(1);
@@ -1048,16 +1049,6 @@ function WorkspaceContent() {
 
             <button
               type="button"
-              onClick={() => setNotifPrefsOpen(true)}
-              aria-label="Cài đặt nhắc việc qua Email"
-              title="Nhắc việc qua Email"
-              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-[var(--surface-card)] p-2 text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-            >
-              <Bell className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
-            </button>
-
-            <button
-              type="button"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
               title={theme === 'dark' ? 'Chế độ sáng' : 'Chế độ tối'}
@@ -1070,57 +1061,82 @@ function WorkspaceContent() {
               )}
             </button>
 
-            <Link
-              href="/support"
-              aria-label="Hỗ trợ"
-              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-[var(--surface-card)] p-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 sm:inline-flex sm:px-3 sm:py-2 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              <LifeBuoy className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
-              <span className="hidden lg:inline">Hỗ trợ</span>
-            </Link>
-
-            <button
-              type="button"
-              aria-label="Đổi mật khẩu"
-              onClick={() => setChangePasswordOpen(true)}
-              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-[var(--surface-card)] p-2 text-sm font-medium text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:inline-flex sm:px-3 sm:py-2 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-800 dark:hover:bg-blue-950/60"
-            >
-              <KeyRound className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              <span className="hidden xl:inline">Đổi mật khẩu</span>
-            </button>
-
-            <button
-              type="button"
-              aria-label="Đăng xuất"
-              onClick={() => setSignOutConfirmOpen(true)}
-              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-[var(--surface-card)] p-2 text-sm font-medium text-slate-700 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 sm:inline-flex sm:px-3 sm:py-2 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-rose-900 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
-            >
-              <LogOut className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              <span className="hidden xl:inline">Đăng xuất</span>
-            </button>
-
-            {/* Mobile compact menu for secondary account actions */}
-            <div className="relative sm:hidden">
+            {/* Unified account & settings menu across desktop and mobile */}
+            <div className="relative">
               <button
                 type="button"
                 aria-label="Mở menu tài khoản"
-                aria-expanded={mobileHeaderMenuOpen}
-                onClick={() => setMobileHeaderMenuOpen((v) => !v)}
-                className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-[var(--surface-card)] p-2 text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                aria-expanded={accountMenuOpen}
+                onClick={() => setAccountMenuOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-[var(--surface-card)] p-2 text-xs font-medium text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:px-3 sm:py-2 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-800 dark:hover:bg-blue-950/60 dark:hover:text-blue-300"
               >
-                <MoreVertical className="h-4 w-4" strokeWidth={1.75} />
+                <User className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
+                <span className="hidden lg:inline">Tài khoản</span>
+                <ChevronDown className="hidden h-3.5 w-3.5 text-slate-400 sm:inline" strokeWidth={2} />
               </button>
 
-              {mobileHeaderMenuOpen && (
+              {accountMenuOpen && (
                 <>
                   <div
                     className="fixed inset-0 z-20"
-                    onClick={() => setMobileHeaderMenuOpen(false)}
+                    onClick={() => setAccountMenuOpen(false)}
                   />
-                  <div className="animate-modal-in absolute right-0 z-30 mt-2 w-48 overflow-hidden rounded-xl border border-slate-200 bg-[var(--surface-card)] p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                  <div className="animate-modal-in absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-[var(--surface-card)] p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                    <div className="md:hidden">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          setTab('insights');
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
+                          tab === 'insights'
+                            ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                            : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <BarChart3 className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
+                        Thống kê
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          setTab('archive');
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
+                          tab === 'archive'
+                            ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                            : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2">
+                          <Archive className="h-4 w-4 text-slate-500 dark:text-slate-400" strokeWidth={1.75} />
+                          Kho lưu trữ
+                        </span>
+                        {archivedList.totalItems + archivedTasksList.totalItems > 0 && (
+                          <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {archivedList.totalItems + archivedTasksList.totalItems}
+                          </span>
+                        )}
+                      </button>
+                      <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        setNotifPrefsOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      <Bell className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
+                      Nhắc việc qua Email
+                    </button>
                     <Link
                       href="/support"
-                      onClick={() => setMobileHeaderMenuOpen(false)}
+                      onClick={() => setAccountMenuOpen(false)}
                       className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
                     >
                       <LifeBuoy className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
@@ -1129,7 +1145,7 @@ function WorkspaceContent() {
                     <button
                       type="button"
                       onClick={() => {
-                        setMobileHeaderMenuOpen(false);
+                        setAccountMenuOpen(false);
                         setChangePasswordOpen(true);
                       }}
                       className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
@@ -1137,10 +1153,11 @@ function WorkspaceContent() {
                       <KeyRound className="h-4 w-4 text-slate-500 dark:text-slate-400" strokeWidth={1.75} />
                       Đổi mật khẩu
                     </button>
+                    <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
                     <button
                       type="button"
                       onClick={() => {
-                        setMobileHeaderMenuOpen(false);
+                        setAccountMenuOpen(false);
                         setSignOutConfirmOpen(true);
                       }}
                       className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
@@ -1157,49 +1174,9 @@ function WorkspaceContent() {
       </header>
 
       <main className="mx-auto w-full min-w-0 max-w-screen-2xl overflow-x-clip px-3 py-4 sm:px-6 sm:py-7">
-        {/* KPI summary strip */}
-        <section className="mb-5 grid grid-cols-2 gap-2.5 sm:mb-6 sm:grid-cols-4 sm:gap-4">
-          <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 sm:h-10 sm:w-10 dark:bg-blue-950/60 dark:text-blue-400">
-              <CalendarDays className="h-4.5 w-4.5 sm:h-5 sm:w-5" strokeWidth={1.75} />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">Trong tuần</p>
-              <p className="text-base font-semibold text-slate-900 sm:text-lg dark:text-slate-100">{weekTotal}</p>
-            </div>
-          </div>
-          <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 sm:h-10 sm:w-10 dark:bg-blue-950/60 dark:text-blue-400">
-              <PlayCircle className="h-4.5 w-4.5 sm:h-5 sm:w-5" strokeWidth={1.75} />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">Đang làm</p>
-              <p className="text-base font-semibold text-slate-900 sm:text-lg dark:text-slate-100">{weekInProgress}</p>
-            </div>
-          </div>
-          <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 sm:h-10 sm:w-10 dark:bg-emerald-950/60 dark:text-emerald-400">
-              <CheckCircle2 className="h-4.5 w-4.5 sm:h-5 sm:w-5" strokeWidth={1.75} />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">Hoàn thành</p>
-              <p className="text-base font-semibold text-slate-900 sm:text-lg dark:text-slate-100">{weekDone}</p>
-            </div>
-          </div>
-          <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 sm:h-10 sm:w-10 dark:bg-rose-950/60 dark:text-rose-400">
-              <AlertCircle className="h-4.5 w-4.5 sm:h-5 sm:w-5" strokeWidth={1.75} />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">Quá hạn</p>
-              <p className="text-base font-semibold text-slate-900 sm:text-lg dark:text-slate-100">{weekOverdue}</p>
-            </div>
-          </div>
-        </section>
-
-        {/* Tabs & filter */}
+        {/* Desktop tabs & task filter */}
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
-          <div className="w-full max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:w-auto">
+          <div className="hidden max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:block">
             <div className="inline-flex min-w-max rounded-xl border border-slate-200 bg-[var(--surface-card)] p-1 shadow-xs dark:border-slate-800 dark:bg-slate-900">
               <button
                 type="button"
@@ -1287,6 +1264,44 @@ function WorkspaceContent() {
             </div>
           </div>
 
+          {(tab === 'archive' || tab === 'insights') && (
+            <div className="flex w-full items-center justify-between gap-2 md:hidden">
+              <div className="inline-flex rounded-xl border border-slate-200 bg-[var(--surface-card)] p-1 dark:border-slate-800 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setTab('insights')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
+                    tab === 'insights'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <BarChart3 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Thống kê
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab('archive')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium ${
+                    tab === 'archive'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  <Archive className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Kho lưu trữ
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('today')}
+                className="text-xs font-medium text-blue-600 dark:text-blue-400"
+              >
+                Về Hôm nay
+              </button>
+            </div>
+          )}
+
           {(tab === 'timetable' || tab === 'tasks') && (
             <div className="flex w-full items-center gap-2 sm:w-auto">
               <Filter className="h-4 w-4 shrink-0 text-slate-400" strokeWidth={1.75} />
@@ -1306,6 +1321,48 @@ function WorkspaceContent() {
             </div>
           )}
         </div>
+
+        {/* KPI summary strip scoped to schedule & task tabs */}
+        {(tab === 'today' || tab === 'timetable' || tab === 'tasks') && (
+          <section className="mb-5 grid grid-cols-2 gap-2.5 sm:mb-6 sm:grid-cols-4 sm:gap-3.5">
+            <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-3.5 dark:border-slate-800 dark:bg-slate-900">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 sm:h-10 sm:w-10 dark:bg-blue-950/60 dark:text-blue-400">
+                <CalendarDays className="h-4.5 w-4.5 sm:h-5 sm:w-5" strokeWidth={1.75} />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">Trong tuần</p>
+                <p className="text-base font-semibold text-slate-900 sm:text-lg dark:text-slate-100">{weekTotal}</p>
+              </div>
+            </div>
+            <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-3.5 dark:border-slate-800 dark:bg-slate-900">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 sm:h-10 sm:w-10 dark:bg-blue-950/60 dark:text-blue-400">
+                <PlayCircle className="h-4.5 w-4.5 sm:h-5 sm:w-5" strokeWidth={1.75} />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">Đang làm</p>
+                <p className="text-base font-semibold text-slate-900 sm:text-lg dark:text-slate-100">{weekInProgress}</p>
+              </div>
+            </div>
+            <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-3.5 dark:border-slate-800 dark:bg-slate-900">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 sm:h-10 sm:w-10 dark:bg-emerald-950/60 dark:text-emerald-400">
+                <CheckCircle2 className="h-4.5 w-4.5 sm:h-5 sm:w-5" strokeWidth={1.75} />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">Hoàn thành</p>
+                <p className="text-base font-semibold text-slate-900 sm:text-lg dark:text-slate-100">{weekDone}</p>
+              </div>
+            </div>
+            <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 transition-shadow hover:shadow-sm sm:gap-3 sm:p-3.5 dark:border-slate-800 dark:bg-slate-900">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 sm:h-10 sm:w-10 dark:bg-rose-950/60 dark:text-rose-400">
+                <AlertCircle className="h-4.5 w-4.5 sm:h-5 sm:w-5" strokeWidth={1.75} />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">Quá hạn</p>
+                <p className="text-base font-semibold text-slate-900 sm:text-lg dark:text-slate-100">{weekOverdue}</p>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* TAB 0: TODAY FOCUS */}
         {tab === 'today' && (

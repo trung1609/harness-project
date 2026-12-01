@@ -8,7 +8,6 @@ import {
   Clock,
   FileText,
   Plus,
-  Sparkles,
 } from 'lucide-react';
 import Link from 'next/link';
 import type { NoteItem } from '../notes/notes-api';
@@ -64,14 +63,10 @@ export function TodayFocusTab({
       <section className="min-w-0 rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 sm:p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300">
-              <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Tiêu điểm hôm nay (Giờ Việt Nam)
-            </div>
-            <h2 className="mt-2 text-lg font-semibold text-slate-900 sm:text-xl dark:text-slate-100">
+            <h2 className="text-lg font-semibold tracking-tight text-slate-900 sm:text-xl dark:text-slate-100">
               {todayLabel.weekday}, {todayLabel.shortDate}
             </h2>
-            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
               {totalCount === 0
                 ? 'Hôm nay chưa có công việc nào được lên lịch.'
                 : `Đã hoàn thành ${doneCount}/${totalCount} công việc (${completionPct}%)`}

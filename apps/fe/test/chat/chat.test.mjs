@@ -271,6 +271,8 @@ test('an update preview shows changes measured in seconds and specifies recurrin
   }));
   assert.match(markup, /20:00:10<\/td><td[^>]*>20:00:50<\/td>/u);
   assert.match(markup, /Chỉ sửa lần xuất hiện này trong chuỗi lặp/u);
+  assert.match(markup, /Chờ xác nhận/u);
+  assert.doesNotMatch(markup, /Học NestJS/u);
 });
 
 test('disabled chat moves submitted message up, reports its state and allows retry', async () => {
@@ -496,4 +498,7 @@ test('chat session persists across widget close/reload until reset and clears on
   assert.ok(panelSource.includes('QUICK_PROMPTS'));
   assert.ok(panelSource.includes('calc(100vw-2rem)'));
   assert.doesNotMatch(panelSource, /\bbg-white\b/u);
+
+  const notePageSource = await readFile(new URL('../../src/app/notes/[noteId]/page.tsx', import.meta.url), 'utf8');
+  assert.ok(notePageSource.includes('ChatPanel'));
 });
