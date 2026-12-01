@@ -313,3 +313,39 @@ test('ChatPanel renders a fixed bottom-right floating chat bubble instead of an 
   assert.match(markup, /aria-label="Trợ lý"/u);
   assert.doesNotMatch(markup, /<dialog/u);
 });
+
+test('clampDragOffset keeps dragged chat bubble and widget inside the viewport', async () => {
+  const common = await loadModule('lib/api/client.ts');
+  const apiModule = await loadModule('features/chat/chat-api.ts', { '../../lib/api/client': common });
+  const sessionModule = await loadModule('features/chat/chat-session.ts', {
+    '../../lib/api/client': common,
+    './chat-api': apiModule,
+  });
+  const workspaceHelpers = await loadModule('features/tasks/workspace-helpers.ts');
+  const uiTokens = await loadModule('features/workspace/ui-tokens.ts');
+  const actionCardModule = await loadModule('features/chat/ChatActionCard.tsx', {
+    'lucide-react': icons,
+    'react/jsx-runtime': jsxRuntime,
+    '../tasks/workspace-helpers': workspaceHelpers,
+    '../workspace/ui-tokens': uiTokens,
+  });
+  const { clampDragOffset, ChatPanel } = await loadModule('features/chat/ChatPanel.tsx', {
+    'lucide-react': icons,
+    'next/link': { default: () => null },
+    react: reactModule,
+    'react/jsx-runtime': jsxRuntime,
+    './ChatActionCard': actionCardModule,
+    './chat-api': apiModule,
+    './chat-session': sessionModule,
+  });
+
+  const baseRect = { left: 1200, right: 1252, top: 720, bottom: 772 };
+  const viewport = { width: 1280, height: 800 };
+  assert.deepEqual(clampDragOffset({ x: -300, y: -200 }, baseRect, viewport), { x: -300, y: -200 });
+  assert.deepEqual(clampDragOffset({ x: -2000, y: -2000 }, baseRect, viewport), { x: -1192, y: -712 });
+  assert.deepEqual(clampDragOffset({ x: 500, y: 500 }, baseRect, viewport), { x: 20, y: 20 });
+
+  const markup = renderToStaticMarkup(createElement(ChatPanel, { onTaskChanged: () => {} }));
+  assert.match(markup, /cursor-grab/u);
+  assert.match(markup, /touch-none/u);
+});

@@ -2,12 +2,52 @@
 
 import { ArrowUpRight, MessageCircle, Plus, Send, X } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { ChatActionCard } from './ChatActionCard';
 import { createChatApiClient, type ChatMessage, type ChatSource } from './chat-api';
 import { CHAT_MESSAGE_MAX_LENGTH, createChatSession } from './chat-session';
 
 const chatApi = createChatApiClient();
+const DRAG_THRESHOLD_PX = 5;
+
+export interface DragOffset {
+  x: number;
+  y: number;
+}
+
+interface BoxEdges {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** Clamps a translation offset so an element stays within viewport bounds. */
+export function clampDragOffset(
+  offset: DragOffset,
+  baseRect: BoxEdges,
+  viewport: { width: number; height: number },
+  margin = 8,
+): DragOffset {
+  const minX = margin - baseRect.left;
+  const maxX = Math.max(minX, viewport.width - margin - baseRect.right);
+  const minY = margin - baseRect.top;
+  const maxY = Math.max(minY, viewport.height - margin - baseRect.bottom);
+  return {
+    x: Math.min(maxX, Math.max(minX, offset.x)),
+    y: Math.min(maxY, Math.max(minY, offset.y)),
+  };
+}
+
+function unshiftedRect(el: HTMLElement, current: DragOffset): BoxEdges {
+  const rect = el.getBoundingClientRect();
+  return {
+    left: rect.left - current.x,
+    right: rect.right - current.x,
+    top: rect.top - current.y,
+    bottom: rect.bottom - current.y,
+  };
+}
 const operationLabels = {
   sending: 'Trợ lý đang trả lời…',
   confirming: 'Đang lưu công việc…',
@@ -54,8 +94,10 @@ function MessageBubble({ message, onFollowSource }: { message: ChatMessage; onFo
 
 export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
   const launcherRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
+  const suppressNextClickRef = useRef(false);
   const onTaskChangedRef = useRef(onTaskChanged);
   useEffect(() => {
     onTaskChangedRef.current = onTaskChanged;
@@ -63,6 +105,8 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
 
   const [session] = useState(() => createChatSession(chatApi));
   const [open, setOpen] = useState(false);
+  const [bubbleOffset, setBubbleOffset] = useState<DragOffset>({ x: 0, y: 0 });
+  const [panelOffset, setPanelOffset] = useState<DragOffset>({ x: 0, y: 0 });
   const { action, canRetry, confirmationUncertain, draft, error, messages, operation } = useSyncExternalStore(
     session.subscribe, session.getSnapshot, session.getSnapshot,
   );
@@ -86,7 +130,25 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
   }, [action, error, messages, open, operation]);
 
   useEffect(() => {
+    const onResize = () => {
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      if (launcherRef.current) {
+        setBubbleOffset((prev) => clampDragOffset(prev, unshiftedRect(launcherRef.current!, prev), viewport));
+      }
+      if (panelRef.current) {
+        setPanelOffset((prev) => clampDragOffset(prev, unshiftedRect(panelRef.current!, prev), viewport));
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
+    if (panelRef.current) {
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      setPanelOffset((prev) => clampDragOffset(prev, unshiftedRect(panelRef.current!, prev), viewport));
+    }
     composerRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -98,10 +160,52 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
+  function startDrag(
+    event: ReactPointerEvent<HTMLElement>,
+    target: HTMLElement | null,
+    currentOffset: DragOffset,
+    setOffset: (next: DragOffset) => void,
+    onDragged?: () => void,
+  ) {
+    if (event.button !== 0 || !target) return;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const baseRect = unshiftedRect(target, currentOffset);
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    let moved = false;
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const dx = moveEvent.clientX - startX;
+      const dy = moveEvent.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) moved = true;
+      if (!moved) return;
+      setOffset(clampDragOffset({ x: currentOffset.x + dx, y: currentOffset.y + dy }, baseRect, viewport));
+    };
+
+    const onEnd = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      if (moved) onDragged?.();
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  }
+
   function toggleWidget() {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
     setOpen((current) => {
       const next = !current;
-      if (!next) launcherRef.current?.focus();
+      if (next) {
+        setPanelOffset(bubbleOffset);
+      } else {
+        launcherRef.current?.focus();
+      }
       return next;
     });
   }
@@ -128,13 +232,21 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
     <>
       {open && (
         <section
+          ref={panelRef}
           id={dialogId}
           role="dialog"
           aria-labelledby={titleId}
           onKeyDown={(event) => event.stopPropagation()}
-          className="animate-modal-in fixed inset-x-3 bottom-36 z-40 flex h-[min(32rem,calc(100dvh-10.5rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:inset-x-auto sm:right-4 sm:w-[400px] md:right-6 md:bottom-22 md:h-[min(36rem,calc(100dvh-7.5rem))] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+          style={{ transform: `translate3d(${panelOffset.x}px, ${panelOffset.y}px, 0)` }}
+          className="fixed inset-x-3 bottom-36 z-40 flex h-[min(32rem,calc(100dvh-10.5rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:inset-x-auto sm:right-4 sm:w-[400px] md:right-6 md:bottom-22 md:h-[min(36rem,calc(100dvh-7.5rem))] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
         >
-          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
+          <header
+            onPointerDown={(event) => {
+              if (event.target instanceof Element && event.target.closest('button')) return;
+              startDrag(event, panelRef.current, panelOffset, setPanelOffset);
+            }}
+            className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5 select-none active:cursor-grabbing dark:border-slate-800"
+          >
             <h2 id={titleId} className="flex items-center gap-2 text-sm font-semibold sm:text-base">
               <MessageCircle aria-hidden="true" className="size-5 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
               Trợ lý
@@ -247,13 +359,19 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
       <button
         ref={launcherRef}
         type="button"
+        onPointerDown={(event) => {
+          startDrag(event, launcherRef.current, bubbleOffset, setBubbleOffset, () => {
+            suppressNextClickRef.current = true;
+          });
+        }}
         onClick={toggleWidget}
         aria-label={open ? 'Đóng trợ lý' : 'Trợ lý'}
-        title="Trợ lý"
+        title="Trợ lý (giữ chuột để kéo vị trí)"
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={dialogId}
-        className="fixed right-4 bottom-20 z-40 flex size-13 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:right-6 md:bottom-6"
+        style={{ transform: `translate3d(${bubbleOffset.x}px, ${bubbleOffset.y}px, 0)` }}
+        className="fixed right-4 bottom-20 z-40 flex size-13 cursor-grab touch-none items-center justify-center rounded-full bg-blue-600 text-white shadow-lg shadow-blue-600/30 transition-colors select-none hover:bg-blue-700 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:right-6 md:bottom-6"
       >
         {open ? (
           <X aria-hidden="true" className="size-6" strokeWidth={2} />
