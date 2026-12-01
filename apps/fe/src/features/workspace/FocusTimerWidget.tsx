@@ -16,6 +16,19 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TaskItem, TaskProgress } from '../tasks/tasks-api';
+import {
+  computeSlotElapsedSeconds,
+  createInitialRuntimeState,
+  pauseTimerMode,
+  rehydrateTimerState,
+  resetTimerMode,
+  serializeTimerState,
+  startTimerMode,
+  switchTimerTab,
+  tickTimerState,
+  type TimerMode,
+  type TimerRuntimeState,
+} from './focus-timer-state';
 
 export interface FocusTimerStatus {
   running: boolean;
@@ -44,9 +57,17 @@ interface FocusTimerWidgetProps {
 }
 
 const PREFS_STORAGE_KEY = 'notebook_pomodoro_prefs';
+const STATE_STORAGE_KEY = 'notebook_pomodoro_state';
 const DEFAULT_FOCUS_MINUTES = 25;
 const DEFAULT_BREAK_MINUTES = 5;
 const WHEEL_ITEM_HEIGHT = 44;
+
+function formatMmSs(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = String(Math.floor(safe / 60)).padStart(2, '0');
+  const secs = String(safe % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
 
 type AdjustStyle = 'stepper' | 'wheel';
 
@@ -285,6 +306,41 @@ function WheelMinutePicker({
   );
 }
 
+interface InitialTimerBundle {
+  prefs: ReturnType<typeof loadStoredPrefs>;
+  state: TimerRuntimeState;
+  elapsedSeconds: number;
+  completedOnReload: TimerMode[];
+  expiredFocusSnapshot: {
+    sessionId: string | null;
+    elapsedSeconds: number;
+    taskId: string;
+  } | null;
+}
+
+function loadInitialTimerBundle(): InitialTimerBundle {
+  const prefs = loadStoredPrefs();
+  if (typeof window === 'undefined') {
+    return {
+      prefs,
+      state: createInitialRuntimeState(prefs),
+      elapsedSeconds: 0,
+      completedOnReload: [],
+      expiredFocusSnapshot: null,
+    };
+  }
+  const nowMs = Date.now();
+  const rawState = window.localStorage.getItem(STATE_STORAGE_KEY);
+  const rehydrated = rehydrateTimerState(rawState, prefs, nowMs);
+  return {
+    prefs,
+    state: rehydrated.state,
+    elapsedSeconds: computeSlotElapsedSeconds(rehydrated.state.focus, nowMs),
+    completedOnReload: rehydrated.completedOnReload,
+    expiredFocusSnapshot: rehydrated.expiredFocusSnapshot,
+  };
+}
+
 export function FocusTimerWidget({
   open,
   tasks,
@@ -298,79 +354,64 @@ export function FocusTimerWidget({
   onSyncFocusSession,
   onCompleteSession,
 }: FocusTimerWidgetProps) {
+  const [initialBundle] = useState<InitialTimerBundle>(loadInitialTimerBundle);
   const [focusMinutes, setFocusMinutes] = useState(
-    () => loadStoredPrefs().focusMinutes,
+    () => initialBundle.prefs.focusMinutes,
   );
   const [breakMinutes, setBreakMinutes] = useState(
-    () => loadStoredPrefs().breakMinutes,
+    () => initialBundle.prefs.breakMinutes,
   );
   const [soundEnabled, setSoundEnabled] = useState(
-    () => loadStoredPrefs().soundEnabled,
+    () => initialBundle.prefs.soundEnabled,
   );
   const [adjustStyle, setAdjustStyle] = useState<AdjustStyle>(
-    () => loadStoredPrefs().adjustStyle,
+    () => initialBundle.prefs.adjustStyle,
   );
 
-  const [mode, setMode] = useState<'focus' | 'break'>('focus');
-  const [secondsLeft, setSecondsLeft] = useState(
-    () => loadStoredPrefs().focusMinutes * 60,
+  const [timerState, setTimerState] = useState<TimerRuntimeState>(
+    () => initialBundle.state,
   );
-  const [running, setRunning] = useState(false);
-  const [hasStarted, setHasStarted] = useState(false);
   const [alarmMessage, setAlarmMessage] = useState<string | null>(null);
-  const [sessionStartLabel, setSessionStartLabel] = useState<string | null>(null);
-  const [liveElapsedSeconds, setLiveElapsedSeconds] = useState(0);
+  const [liveElapsedSeconds, setLiveElapsedSeconds] = useState(
+    () => initialBundle.elapsedSeconds,
+  );
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const alarmIntervalRef = useRef<number | null>(null);
-  const endTimeRef = useRef<number | null>(null);
-  const activeSessionIdRef = useRef<string | null>(null);
-  const accumulatedSecondsRef = useRef(0);
-  const activeSegmentStartMsRef = useRef<number | null>(null);
-  const lastSyncedSecRef = useRef(0);
+  const timerStateRef = useRef<TimerRuntimeState>(initialBundle.state);
+  const lastSyncedSecRef = useRef(initialBundle.elapsedSeconds);
+  const handledReloadRef = useRef(false);
 
-  const computeCurrentElapsedSeconds = useCallback((): number => {
-    const seg =
-      activeSegmentStartMsRef.current !== null
-        ? Math.max(0, Math.floor((Date.now() - activeSegmentStartMsRef.current) / 1000))
-        : 0;
-    return accumulatedSecondsRef.current + seg;
-  }, []);
+  const effectiveTaskId = activeTaskId || timerState.activeTaskId;
 
-  const flushActiveFocusSession = useCallback(
-    async (finalize: boolean, taskIdOverride?: string | null) => {
-      const elapsedSec = computeCurrentElapsedSeconds();
-      const sessionId = activeSessionIdRef.current;
+  const flushFocusSnapshot = useCallback(
+    async (
+      snapshot: {
+        sessionId: string | null;
+        elapsedSeconds: number;
+        taskId: string;
+      },
+      finalize: boolean,
+      taskIdOverride?: string | null,
+    ) => {
+      const resolvedTaskId =
+        taskIdOverride ?? (snapshot.taskId || effectiveTaskId || null);
 
-      if (finalize) {
-        accumulatedSecondsRef.current = 0;
-        activeSegmentStartMsRef.current = null;
-        lastSyncedSecRef.current = 0;
-        activeSessionIdRef.current = null;
-        setLiveElapsedSeconds(0);
-        setSessionStartLabel(null);
-      }
-
-      if (sessionId && onSyncFocusSession) {
-        lastSyncedSecRef.current = finalize ? 0 : elapsedSec;
+      if (snapshot.sessionId && onSyncFocusSession) {
+        lastSyncedSecRef.current = finalize ? 0 : snapshot.elapsedSeconds;
         await onSyncFocusSession(
-          sessionId,
-          elapsedSec,
-          taskIdOverride ?? (activeTaskId || null),
+          snapshot.sessionId,
+          snapshot.elapsedSeconds,
+          resolvedTaskId,
         );
-      } else if (finalize && elapsedSec >= 60 && activeTaskId) {
+      } else if (finalize && snapshot.elapsedSeconds >= 60 && resolvedTaskId) {
         await onCompleteSession(
-          activeTaskId,
-          Math.max(1, Math.round(elapsedSec / 60)),
+          resolvedTaskId,
+          Math.max(1, Math.round(snapshot.elapsedSeconds / 60)),
         );
       }
     },
-    [
-      activeTaskId,
-      computeCurrentElapsedSeconds,
-      onCompleteSession,
-      onSyncFocusSession,
-    ],
+    [effectiveTaskId, onCompleteSession, onSyncFocusSession],
   );
 
   const ensureAudioContext = useCallback((): AudioContext | null => {
@@ -427,6 +468,44 @@ export function FocusTimerWidget({
   }, [focusMinutes, breakMinutes, soundEnabled, adjustStyle]);
 
   useEffect(() => {
+    timerStateRef.current = timerState;
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(
+      STATE_STORAGE_KEY,
+      serializeTimerState(timerState),
+    );
+  }, [timerState]);
+
+  useEffect(() => {
+    if (handledReloadRef.current) return;
+    handledReloadRef.current = true;
+
+    if (initialBundle.state.activeTaskId && !activeTaskId) {
+      onSelectTaskId(initialBundle.state.activeTaskId);
+    }
+    if (initialBundle.expiredFocusSnapshot) {
+      void flushFocusSnapshot(initialBundle.expiredFocusSnapshot, true);
+    }
+    if (initialBundle.completedOnReload.length > 0) {
+      const finishedMode: TimerMode = initialBundle.completedOnReload.includes(
+        'focus',
+      )
+        ? 'focus'
+        : initialBundle.completedOnReload[0];
+      const timeoutId = window.setTimeout(() => {
+        triggerAlarm(finishedMode);
+      }, 0);
+      return () => window.clearTimeout(timeoutId);
+    }
+  }, [
+    activeTaskId,
+    flushFocusSnapshot,
+    initialBundle,
+    onSelectTaskId,
+    triggerAlarm,
+  ]);
+
+  useEffect(() => {
     return () => {
       if (alarmIntervalRef.current !== null) {
         window.clearInterval(alarmIntervalRef.current);
@@ -437,164 +516,234 @@ export function FocusTimerWidget({
     };
   }, []);
 
+  const anyRunning = timerState.focus.running || timerState.break.running;
+
   useEffect(() => {
-    if (!running) return;
+    if (!anyRunning) return;
     const id = window.setInterval(() => {
-      if (endTimeRef.current === null) return;
+      const current = timerStateRef.current;
       const nowMs = Date.now();
-      const remaining = Math.max(
-        0,
-        Math.ceil((endTimeRef.current - nowMs) / 1000),
+      const { next, completedModes, expiredFocusSnapshot } = tickTimerState(
+        current,
+        nowMs,
       );
 
-      if (mode === 'focus' && activeSegmentStartMsRef.current !== null) {
-        const elapsed =
-          accumulatedSecondsRef.current +
-          Math.max(0, Math.floor((nowMs - activeSegmentStartMsRef.current) / 1000));
-        setLiveElapsedSeconds((prev) => (prev !== elapsed ? elapsed : prev));
-        if (
-          activeSessionIdRef.current &&
-          onSyncFocusSession &&
-          elapsed - lastSyncedSecRef.current >= 15
-        ) {
-          lastSyncedSecRef.current = elapsed;
-          void onSyncFocusSession(
-            activeSessionIdRef.current,
-            elapsed,
-            activeTaskId || null,
-          );
+      if (current.focus.running) {
+        if (completedModes.includes('focus')) {
+          setLiveElapsedSeconds(0);
+        } else {
+          const elapsed = computeSlotElapsedSeconds(next.focus, nowMs);
+          setLiveElapsedSeconds((prev) => (prev !== elapsed ? elapsed : prev));
+          if (
+            current.focus.sessionId &&
+            onSyncFocusSession &&
+            elapsed - lastSyncedSecRef.current >= 15
+          ) {
+            lastSyncedSecRef.current = elapsed;
+            void onSyncFocusSession(
+              current.focus.sessionId,
+              elapsed,
+              current.activeTaskId || activeTaskId || null,
+            );
+          }
         }
       }
 
-      if (remaining <= 0) {
-        window.clearInterval(id);
-        endTimeRef.current = null;
-        setSecondsLeft(0);
-        setRunning(false);
-        setHasStarted(false);
-        if (mode === 'focus') {
-          void flushActiveFocusSession(true);
-        }
-        triggerAlarm(mode);
-        return;
+      if (next !== current) {
+        timerStateRef.current = next;
+        setTimerState(next);
       }
-      setSecondsLeft((prev) => (prev !== remaining ? remaining : prev));
+
+      if (expiredFocusSnapshot) {
+        void flushFocusSnapshot(expiredFocusSnapshot, true);
+      }
+      if (completedModes.length > 0) {
+        const finishedMode = completedModes.includes('focus')
+          ? 'focus'
+          : completedModes[0];
+        triggerAlarm(finishedMode);
+      }
     }, 250);
     return () => window.clearInterval(id);
   }, [
-    running,
-    mode,
+    anyRunning,
     activeTaskId,
-    flushActiveFocusSession,
+    flushFocusSnapshot,
     onSyncFocusSession,
     triggerAlarm,
   ]);
 
+  const viewMode = timerState.viewMode;
+  const focusSlot = timerState.focus;
+  const breakSlot = timerState.break;
+  const currentSlot = timerState[viewMode];
+  const secondsLeft = currentSlot.remainingSeconds;
+  const running = currentSlot.running;
+  const hasStarted = currentSlot.hasStarted;
+
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const secs = String(secondsLeft % 60).padStart(2, '0');
-  const timeText = `${mins}:${secs}`;
+
+  const statusMode: TimerMode = focusSlot.running
+    ? 'focus'
+    : breakSlot.running
+      ? 'break'
+      : viewMode;
+  const statusSlot = timerState[statusMode];
+  const statusTimeText = formatMmSs(statusSlot.remainingSeconds);
 
   useEffect(() => {
     onStatusChange?.({
-      running,
-      hasStarted,
+      running: statusSlot.running,
+      hasStarted: statusSlot.hasStarted,
       alarming: alarmMessage !== null,
-      timeText,
-      mode,
+      timeText: statusTimeText,
+      mode: statusMode,
     });
-  }, [running, hasStarted, alarmMessage, timeText, mode, onStatusChange]);
+  }, [
+    statusSlot.running,
+    statusSlot.hasStarted,
+    alarmMessage,
+    statusTimeText,
+    statusMode,
+    onStatusChange,
+  ]);
 
   if (!open) return null;
 
-  const selectedTask = tasks.find((t) => t.id === activeTaskId);
-  const currentTargetMinutes = mode === 'focus' ? focusMinutes : breakMinutes;
-  const maxMinutes = mode === 'focus' ? 240 : 60;
+  const selectedTask = tasks.find((t) => t.id === effectiveTaskId);
+  const currentTargetMinutes =
+    viewMode === 'focus' ? focusMinutes : breakMinutes;
+  const maxMinutes = viewMode === 'focus' ? 240 : 60;
   const canAdjustTime = !running && !hasStarted;
 
   function setTargetMinutes(nextRaw: number) {
     const next = clampMinutes(nextRaw, 1, maxMinutes);
-    if (mode === 'focus') {
+    if (viewMode === 'focus') {
       setFocusMinutes(next);
     } else {
       setBreakMinutes(next);
     }
-    setSecondsLeft(next * 60);
+    setTimerState((prev) => {
+      if (prev[viewMode].running || prev[viewMode].hasStarted) return prev;
+      const updated = {
+        ...prev,
+        [viewMode]: {
+          ...prev[viewMode],
+          remainingSeconds: next * 60,
+        },
+      };
+      timerStateRef.current = updated;
+      return updated;
+    });
   }
 
-  function switchMode(next: 'focus' | 'break') {
+  function switchMode(next: TimerMode) {
     stopAlarm();
-    if (mode === 'focus' && (running || hasStarted)) {
-      void flushActiveFocusSession(true);
-    }
-    endTimeRef.current = null;
-    setRunning(false);
-    setHasStarted(false);
-    setMode(next);
-    setSecondsLeft((next === 'focus' ? focusMinutes : breakMinutes) * 60);
+    setTimerState((prev) => {
+      const updated = switchTimerTab(prev, next);
+      timerStateRef.current = updated;
+      return updated;
+    });
   }
 
   async function handleTogglePlay() {
     stopAlarm();
     ensureAudioContext();
-    if (!running) {
-      if (mode === 'focus' && selectedTask && selectedTask.progress === 'TODO') {
+    const current = timerStateRef.current;
+    const slot = current[viewMode];
+
+    if (!slot.running) {
+      if (viewMode === 'focus' && selectedTask && selectedTask.progress === 'TODO') {
         await onStartTaskProgress(selectedTask.id, 'IN_PROGRESS');
       }
-      const startSeconds =
-        secondsLeft === 0 ? currentTargetMinutes * 60 : secondsLeft;
-      if (secondsLeft === 0) {
-        setSecondsLeft(startSeconds);
-      }
       const nowMs = Date.now();
-      endTimeRef.current = nowMs + startSeconds * 1000;
-      if (mode === 'focus') {
-        activeSegmentStartMsRef.current = nowMs;
-        if (!activeSessionIdRef.current) {
-          const startDate = new Date(nowMs);
-          setSessionStartLabel(
-            `${String(startDate.getHours()).padStart(2, '0')}:${String(startDate.getMinutes()).padStart(2, '0')}`,
-          );
-          if (onStartFocusSession) {
-            const sessionId = await onStartFocusSession(activeTaskId || null);
-            if (sessionId) {
-              activeSessionIdRef.current = sessionId;
-            }
-          }
+      const started = startTimerMode(
+        timerStateRef.current,
+        viewMode,
+        nowMs,
+        effectiveTaskId,
+        currentTargetMinutes,
+      );
+      timerStateRef.current = started;
+      setTimerState(started);
+
+      if (viewMode === 'focus' && !started.focus.sessionId && onStartFocusSession) {
+        const sessionId = await onStartFocusSession(effectiveTaskId || null);
+        if (sessionId) {
+          setTimerState((prev) => {
+            if (!prev.focus.hasStarted && !prev.focus.running) return prev;
+            const updated = {
+              ...prev,
+              focus: { ...prev.focus, sessionId },
+            };
+            timerStateRef.current = updated;
+            return updated;
+          });
         }
       }
-      setHasStarted(true);
-      setRunning(true);
     } else {
-      if (endTimeRef.current !== null) {
-        const remaining = Math.max(
-          0,
-          Math.ceil((endTimeRef.current - Date.now()) / 1000),
+      const nowMs = Date.now();
+      const paused = pauseTimerMode(current, viewMode, nowMs);
+      timerStateRef.current = paused;
+      setTimerState(paused);
+
+      if (viewMode === 'focus') {
+        const elapsed = computeSlotElapsedSeconds(paused.focus, nowMs);
+        setLiveElapsedSeconds(elapsed);
+        await flushFocusSnapshot(
+          {
+            sessionId: paused.focus.sessionId,
+            elapsedSeconds: elapsed,
+            taskId: paused.activeTaskId || effectiveTaskId,
+          },
+          false,
         );
-        setSecondsLeft(remaining);
-        endTimeRef.current = null;
       }
-      if (mode === 'focus' && activeSegmentStartMsRef.current !== null) {
-        accumulatedSecondsRef.current += Math.max(
-          0,
-          Math.floor((Date.now() - activeSegmentStartMsRef.current) / 1000),
-        );
-        activeSegmentStartMsRef.current = null;
-        setLiveElapsedSeconds(accumulatedSecondsRef.current);
-        void flushActiveFocusSession(false);
-      }
-      setRunning(false);
     }
   }
 
   function handleReset() {
     stopAlarm();
-    if (mode === 'focus' && (running || hasStarted)) {
-      void flushActiveFocusSession(true);
+    const current = timerStateRef.current;
+    const slot = current[viewMode];
+    const nowMs = Date.now();
+    const snapshot =
+      viewMode === 'focus' && (slot.running || slot.hasStarted)
+        ? {
+            sessionId: slot.sessionId,
+            elapsedSeconds: computeSlotElapsedSeconds(slot, nowMs),
+            taskId: current.activeTaskId || effectiveTaskId,
+          }
+        : null;
+
+    const reset = resetTimerMode(current, viewMode, currentTargetMinutes);
+    timerStateRef.current = reset;
+    setTimerState(reset);
+    if (viewMode === 'focus') {
+      lastSyncedSecRef.current = 0;
+      setLiveElapsedSeconds(0);
     }
-    endTimeRef.current = null;
-    setRunning(false);
-    setHasStarted(false);
-    setSecondsLeft(currentTargetMinutes * 60);
+    if (snapshot) {
+      void flushFocusSnapshot(snapshot, true);
+    }
+  }
+
+  async function handleSaveFocus() {
+    stopAlarm();
+    const current = timerStateRef.current;
+    const nowMs = Date.now();
+    const snapshot = {
+      sessionId: current.focus.sessionId,
+      elapsedSeconds: computeSlotElapsedSeconds(current.focus, nowMs),
+      taskId: current.activeTaskId || effectiveTaskId,
+    };
+    const reset = resetTimerMode(current, 'focus', focusMinutes);
+    timerStateRef.current = reset;
+    setTimerState(reset);
+    lastSyncedSecRef.current = 0;
+    setLiveElapsedSeconds(0);
+    await flushFocusSnapshot(snapshot, true);
   }
 
   function handleTestBell() {
@@ -605,7 +754,7 @@ export function FocusTimerWidget({
   }
 
   return (
-    <div className="animate-modal-in fixed inset-x-3 bottom-20 z-40 mx-auto max-h-[calc(100dvh-6.5rem)] w-auto max-w-sm overflow-y-auto rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 shadow-xl sm:inset-x-auto sm:right-4 sm:bottom-20 sm:w-84 md:bottom-5 dark:border-slate-800 dark:bg-slate-900">
+    <div className="animate-modal-in fixed inset-x-3 bottom-36 z-40 mx-auto max-h-[calc(100dvh-10rem)] w-auto max-w-sm overflow-y-auto rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 shadow-xl sm:inset-x-auto sm:right-4 sm:bottom-36 sm:w-84 md:right-24 md:bottom-6 md:max-h-[calc(100dvh-6.5rem)] dark:border-slate-800 dark:bg-slate-900">
       <div className="mb-3 flex items-center justify-between">
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
           <Timer className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={2} />
@@ -675,25 +824,41 @@ export function FocusTimerWidget({
           type="button"
           onClick={() => switchMode('focus')}
           className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition-colors ${
-            mode === 'focus'
+            viewMode === 'focus'
               ? 'bg-blue-600 text-white'
               : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
           }`}
         >
           <Timer className="h-3.5 w-3.5" strokeWidth={1.75} />
-          {focusMinutes} phút
+          <span>{focusMinutes} phút</span>
+          {viewMode !== 'focus' && (focusSlot.running || focusSlot.hasStarted) && (
+            <span className="ml-0.5 inline-flex items-center gap-1 rounded-full bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:bg-blue-950/70 dark:text-blue-300">
+              {focusSlot.running && (
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-600 dark:bg-blue-400" />
+              )}
+              {formatMmSs(focusSlot.remainingSeconds)}
+            </span>
+          )}
         </button>
         <button
           type="button"
           onClick={() => switchMode('break')}
           className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-medium transition-colors ${
-            mode === 'break'
+            viewMode === 'break'
               ? 'bg-emerald-600 text-white'
               : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
           }`}
         >
           <Coffee className="h-3.5 w-3.5" strokeWidth={1.75} />
-          Nghỉ {breakMinutes} phút
+          <span>Nghỉ {breakMinutes} phút</span>
+          {viewMode !== 'break' && (breakSlot.running || breakSlot.hasStarted) && (
+            <span className="ml-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
+              {breakSlot.running && (
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-600 dark:bg-emerald-400" />
+              )}
+              {formatMmSs(breakSlot.remainingSeconds)}
+            </span>
+          )}
         </button>
       </div>
 
@@ -729,7 +894,7 @@ export function FocusTimerWidget({
       <div className="mb-3.5">
         {canAdjustTime && adjustStyle === 'wheel' ? (
           <WheelMinutePicker
-            key={mode}
+            key={viewMode}
             min={1}
             max={maxMinutes}
             value={currentTargetMinutes}
@@ -771,8 +936,16 @@ export function FocusTimerWidget({
 
       <select
         aria-label="Chọn công việc đang tập trung"
-        value={activeTaskId}
-        onChange={(e) => onSelectTaskId(e.target.value)}
+        value={effectiveTaskId}
+        onChange={(e) => {
+          const nextId = e.target.value;
+          onSelectTaskId(nextId);
+          setTimerState((prev) => {
+            const updated = { ...prev, activeTaskId: nextId };
+            timerStateRef.current = updated;
+            return updated;
+          });
+        }}
         className="mb-2.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
       >
         <option value="">Tập trung chung (hoặc chọn công việc)...</option>
@@ -785,13 +958,19 @@ export function FocusTimerWidget({
           ))}
       </select>
 
-      {mode === 'focus' && sessionStartLabel && (
+      {viewMode === 'focus' && focusSlot.sessionStartLabel && (
         <p className="mb-2.5 text-center text-[11px] text-slate-500 dark:text-slate-400">
-          Bắt đầu lúc <strong className="text-slate-700 dark:text-slate-200">{sessionStartLabel}</strong> · Đã ghi nhận{' '}
+          Bắt đầu lúc <strong className="text-slate-700 dark:text-slate-200">{focusSlot.sessionStartLabel}</strong> · Đã ghi nhận{' '}
           <strong className="font-mono text-blue-600 dark:text-blue-400">
-            {String(Math.floor(liveElapsedSeconds / 60)).padStart(2, '0')}:
-            {String(liveElapsedSeconds % 60).padStart(2, '0')}
+            {formatMmSs(liveElapsedSeconds)}
           </strong>
+        </p>
+      )}
+
+      {viewMode === 'break' && (focusSlot.running || focusSlot.hasStarted) && (
+        <p className="mb-2.5 rounded-lg border border-blue-200/70 bg-blue-50/70 px-2.5 py-1.5 text-center text-[11px] text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300">
+          Phiên tập trung vẫn đang {focusSlot.running ? 'chạy' : 'tạm dừng'} (
+          <strong className="font-mono">{formatMmSs(focusSlot.remainingSeconds)}</strong>)
         </p>
       )}
 
@@ -815,6 +994,11 @@ export function FocusTimerWidget({
               <Pause className="h-4 w-4" strokeWidth={2} />
               Tạm dừng
             </>
+          ) : hasStarted ? (
+            <>
+              <Play className="h-4 w-4" strokeWidth={2} />
+              Tiếp tục
+            </>
           ) : (
             <>
               <Play className="h-4 w-4" strokeWidth={2} />
@@ -823,18 +1007,11 @@ export function FocusTimerWidget({
           )}
         </button>
 
-        {mode === 'focus' && (running || hasStarted) && (
+        {viewMode === 'focus' && (running || hasStarted) && (
           <button
             type="button"
             title="Lưu thời gian đã tập trung từ lúc ấn Bắt đầu"
-            onClick={async () => {
-              stopAlarm();
-              endTimeRef.current = null;
-              setRunning(false);
-              setHasStarted(false);
-              await flushActiveFocusSession(true);
-              setSecondsLeft(focusMinutes * 60);
-            }}
+            onClick={() => void handleSaveFocus()}
             className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300"
           >
             <Check className="h-4 w-4" strokeWidth={2} />
