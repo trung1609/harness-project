@@ -36,7 +36,9 @@ Dùng phương án 2. Dữ liệu đã ở PostgreSQL và có truy vấn tìm ki
 
 **Sửa công việc:** sửa một task đã xác định rõ: title, scheduledDate, startTime, endTime hoặc progress TODO/IN_PROGRESS/DONE. Thẻ hiển thị giá trị trước và sau. Tên trùng phải chọn đúng task. Với task thuộc chuỗi, bản đầu chỉ sửa lần xuất hiện được chọn, thẻ ghi rõ phạm vi này.
 
-**Ranh giới:** chatbot không xóa dữ liệu, sửa note, sửa hàng loạt, thay quy tắc chuỗi lặp hoặc tự gửi thông báo. Các hành động đó là phạm vi mở rộng cần thiết kế riêng.
+**Đính kèm tệp/ảnh & chuyển thành ghi chú (bổ sung được duyệt ngày 01/12/2026):** cho phép đính kèm tối đa 2 tệp mỗi lượt, tổng <= 3 MB (`PNG`, `JPEG`, `WEBP`, `PDF`, `TXT`, `MD`, `CSV`, `JSON`) qua `multipart/form-data` để Gemini phân tích trong lượt hỏi (chỉ lưu tên/loại/dung lượng trong lịch sử Redis, không lưu file lên cloud). Model có thể gọi `propose_note_create` (`CREATE_NOTE`) để đề xuất tạo ghi chú mới (title + nội dung HTML đã thoát ký tự an toàn); chỉ lưu vào DB sau khi người dùng bấm **Xác nhận tạo ghi chú**.
+
+**Ranh giới:** chatbot không xóa dữ liệu, sửa/nối ghi chú cũ, sửa hàng loạt, thay quy tắc chuỗi lặp hoặc tự gửi thông báo. Các hành động đó là phạm vi mở rộng cần thiết kế riêng.
 
 ## Phạm vi hội thoại và từ chối lịch sự
 

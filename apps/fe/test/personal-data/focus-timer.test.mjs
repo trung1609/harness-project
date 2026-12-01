@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { URL } from 'node:url';
+import ts from 'typescript';
+
+async function loadStateModule() {
+  const source = await readFile(new URL('../../src/features/workspace/focus-timer-state.ts', import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const mod = { exports: {} };
+  new Function('module', 'exports', outputText)(mod, mod.exports);
+  return mod.exports;
+}
+
+test('switching to break tab never stops or resets a running focus timer', async () => {
+  const { createInitialRuntimeState, startTimerMode, switchTimerTab, tickTimerState } = await loadStateModule();
+  const t0 = 1_700_000_000_000;
+  let state = createInitialRuntimeState({ focusMinutes: 40, breakMinutes: 5 });
+  state = startTimerMode(state, 'focus', t0, 'task-1');
+
+  state = switchTimerTab(state, 'break');
+  assert.equal(state.viewMode, 'break');
+  assert.equal(state.focus.running, true);
+  assert.equal(state.focus.hasStarted, true);
+  assert.equal(state.focus.endTimeMs, t0 + 40 * 60 * 1000);
+
+  const ticked = tickTimerState(state, t0 + 90_000);
+  state = ticked.next;
+  assert.equal(ticked.completedModes.length, 0);
+  assert.equal(state.focus.remainingSeconds, 40 * 60 - 90);
+  assert.equal(state.focus.accumulatedSeconds + 90, 90);
+
+  state = switchTimerTab(state, 'focus');
+  assert.equal(state.viewMode, 'focus');
+  assert.equal(state.focus.running, true);
+  assert.equal(state.focus.remainingSeconds, 40 * 60 - 90);
+});
+
+test('rehydrating after a page reload preserves running countdown and elapsed focus progress', async () => {
+  const { createInitialRuntimeState, startTimerMode, serializeTimerState, rehydrateTimerState } = await loadStateModule();
+  const t0 = 1_700_000_000_000;
+  let state = createInitialRuntimeState({ focusMinutes: 40, breakMinutes: 5 });
+  state = startTimerMode(state, 'focus', t0, 'task-42');
+  state.focus.sessionId = 'session-99';
+
+  const savedJson = serializeTimerState(state);
+  const reloadedAt = t0 + 125_000;
+  const restored = rehydrateTimerState(savedJson, { focusMinutes: 40, breakMinutes: 5 }, reloadedAt);
+
+  assert.equal(restored.state.focus.running, true);
+  assert.equal(restored.state.focus.hasStarted, true);
+  assert.equal(restored.state.focus.remainingSeconds, 40 * 60 - 125);
+  assert.equal(restored.state.focus.sessionId, 'session-99');
+  assert.equal(restored.state.activeTaskId, 'task-42');
+  assert.deepEqual(restored.completedOnReload, []);
+});
+
+test('only explicit save/reset/pause or reaching zero stops a running timer', async () => {
+  const { createInitialRuntimeState, startTimerMode, pauseTimerMode, resetTimerMode, tickTimerState } = await loadStateModule();
+  const t0 = 1_700_000_000_000;
+  let state = createInitialRuntimeState({ focusMinutes: 1, breakMinutes: 5 });
+  state = startTimerMode(state, 'focus', t0, '');
+
+  state = pauseTimerMode(state, 'focus', t0 + 20_000);
+  assert.equal(state.focus.running, false);
+  assert.equal(state.focus.hasStarted, true);
+  assert.equal(state.focus.remainingSeconds, 40);
+  assert.equal(state.focus.accumulatedSeconds, 20);
+
+  state = startTimerMode(state, 'focus', t0 + 30_000, '');
+  assert.equal(state.focus.running, true);
+  const done = tickTimerState(state, t0 + 75_000);
+  assert.deepEqual(done.completedModes, ['focus']);
+  assert.equal(done.next.focus.running, false);
+  assert.equal(done.next.focus.remainingSeconds, 0);
+
+  const reset = resetTimerMode(done.next, 'focus', 40);
+  assert.equal(reset.focus.running, false);
+  assert.equal(reset.focus.hasStarted, false);
+  assert.equal(reset.focus.remainingSeconds, 40 * 60);
+  assert.equal(reset.focus.accumulatedSeconds, 0);
+});
+
+test('rehydrate detects expiration during reload and FocusTimerWidget keeps state + bubble spacing', async () => {
+  const { createInitialRuntimeState, startTimerMode, serializeTimerState, rehydrateTimerState } = await loadStateModule();
+  const t0 = 1_700_000_000_000;
+  let state = createInitialRuntimeState({ focusMinutes: 2, breakMinutes: 5 });
+  state = startTimerMode(state, 'focus', t0, 'task-expire');
+  state.focus.sessionId = 'sess-exp';
+
+  const restored = rehydrateTimerState(serializeTimerState(state), { focusMinutes: 2, breakMinutes: 5 }, t0 + 130_000);
+  assert.deepEqual(restored.completedOnReload, ['focus']);
+  assert.deepEqual(restored.expiredFocusSnapshot, {
+    sessionId: 'sess-exp',
+    elapsedSeconds: 120,
+    taskId: 'task-expire',
+  });
+  assert.equal(restored.state.focus.running, false);
+  assert.equal(restored.state.focus.remainingSeconds, 0);
+
+  const widgetSource = await readFile(
+    new URL('../../src/features/workspace/FocusTimerWidget.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(widgetSource.includes("STATE_STORAGE_KEY = 'notebook_pomodoro_state'"));
+  assert.ok(widgetSource.includes('switchTimerTab(prev, next)'));
+  assert.ok(widgetSource.includes('bottom-36'));
+  assert.ok(widgetSource.includes('md:right-24'));
+});

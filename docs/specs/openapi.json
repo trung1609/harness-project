@@ -180,6 +180,32 @@
               "schema": {
                 "$ref": "#/components/schemas/ChatMessageInput"
               }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "clientMessageId"
+                ],
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "clientMessageId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "files": {
+                    "type": "array",
+                    "maxItems": 2,
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  }
+                }
+              }
             }
           }
         },
@@ -5376,6 +5402,13 @@
               "$ref": "#/components/schemas/ChatSource"
             }
           },
+          "attachments": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/ChatAttachmentMeta"
+            }
+          },
           "action": {
             "$ref": "#/components/schemas/ChatAction"
           },
@@ -5401,6 +5434,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ChatSource"
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "$ref": "#/components/schemas/ChatAttachmentMeta"
             }
           },
           "action": {
@@ -5464,7 +5504,8 @@
             "type": "string",
             "enum": [
               "CREATE_TASK",
-              "UPDATE_TASK"
+              "UPDATE_TASK",
+              "CREATE_NOTE"
             ]
           },
           "status": {
@@ -5478,7 +5519,7 @@
             ]
           },
           "before": {
-            "description": "Existing task fields for an update. A create preview has a null value.",
+            "description": "Existing task fields for an update. Create previews have a null value.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ChatTaskPreview"
@@ -5489,10 +5530,58 @@
             ]
           },
           "after": {
-            "$ref": "#/components/schemas/ChatTaskPreview",
-            "description": "Proposed task fields. An update affects one occurrence."
+            "description": "Proposed task or note fields.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatTaskPreview"
+              },
+              {
+                "$ref": "#/components/schemas/ChatNotePreview"
+              }
+            ]
           },
           "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ChatAttachmentMeta": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "mimeType",
+          "size"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        }
+      },
+      "ChatNotePreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "body",
+          "startsAt"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "startsAt": {
             "type": "string",
             "format": "date-time"
           }

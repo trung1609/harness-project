@@ -2508,6 +2508,11 @@ function WorkspaceContent() {
         onTaskChanged={() => {
           void refreshTasksViews().catch(() => toast.error('Không thể tải lại công việc.'));
         }}
+        onNoteChanged={() => {
+          void loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter).catch(() =>
+            toast.error('Không thể tải lại danh sách ghi chú.'),
+          );
+        }}
       />
 
       <TaskDetailDrawer

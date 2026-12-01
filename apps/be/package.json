@@ -23,7 +23,7 @@
     "test:scheduling": "node --env-file-if-exists=.env --test test/scheduling/scheduling.test.mjs",
     "test:support": "node --env-file-if-exists=.env --test test/support/support.test.mjs",
     "test:contract": "node --env-file-if-exists=.env --test test/contract/openapi-contract.test.mjs",
-    "test:chat:unit": "node --test test/chat/scope.test.mjs test/chat/provider.test.mjs test/chat/provider-http.test.mjs",
+    "test:chat:unit": "node --test test/chat/scope.test.mjs test/chat/provider.test.mjs test/chat/provider-http.test.mjs test/chat/attachments.test.mjs",
     "test:chat": "node --env-file-if-exists=.env --test test/chat/*.test.mjs"
   },
   "dependencies": {

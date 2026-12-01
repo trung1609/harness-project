@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import { after, before, test } from 'node:test';
@@ -27,6 +28,15 @@ const provider = {
     if (contents.some(({ parts }) => parts.some(({ functionResponse }) => functionResponse))) {
       const text = 'Mình đã chuẩn bị đề xuất. Bạn có thể xác nhận ở thẻ bên dưới.';
       return { parts: [{ text }], calls: [], text };
+    }
+    const serialized = JSON.stringify(contents);
+    if (serialized.includes('inlineData') || serialized.includes('TỆP ĐÍNH KÈM')) {
+      assert.ok(tools.some(({ name }) => name === 'propose_note_create'));
+      const call = {
+        name: 'propose_note_create',
+        args: { title: 'Ghi chú từ ảnh', content: 'Nội dung <script>alert(1)</script> đã phân tích.' },
+      };
+      return { parts: [{ functionCall: call }], calls: [call], text: '' };
     }
     assert.ok(tools.some(({ name }) => name === 'propose_task_create'));
     const call = { name: 'propose_task_create', args: taskInput };
@@ -307,4 +317,41 @@ test('cancellation can be retried and prevents a task from being created', async
     body: {},
   }), 409, 'ACTION_CANCELLED');
   assert.equal(await taskCount(account), 0);
+});
+
+test('multipart image attachment proposes a sanitized CREATE_NOTE card and confirms note creation', async (t) => {
+  const account = await createAccount(t);
+  const path = await createConversation(account);
+  const form = new globalThis.FormData();
+  form.set('message', 'Phân tích ảnh này và chuyển thành ghi chú');
+  form.set('clientMessageId', randomUUID());
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+  form.append('files', new globalThis.Blob([png], { type: 'image/png' }), 'receipt.png');
+
+  const response = await fetch(`${baseUrl}${path}/messages`, {
+    method: 'POST',
+    headers: { Cookie: account.cookie, 'X-CSRF-Token': account.csrfToken },
+    body: form,
+  });
+  const turn = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(turn));
+  assert.equal(turn.action?.kind, 'CREATE_NOTE');
+  assert.equal(turn.action?.after?.title, 'Ghi chú từ ảnh');
+  assert.ok(!String(turn.action?.after?.body ?? '').includes('<script>'));
+
+  const notesBefore = await pool.query('SELECT COUNT(*)::int AS count FROM notes WHERE owner_id = $1', [account.id]);
+  assert.equal(notesBefore.rows[0].count, 0);
+
+  const confirm = await request(`/chat/actions/${turn.action.id}/confirm`, {
+    method: 'POST',
+    account,
+    body: {},
+  });
+  const executed = await confirm.json();
+  assert.equal(confirm.status, 200, JSON.stringify(executed));
+  assert.equal(executed.status, 'EXECUTED');
+  assert.equal(executed.result.title, 'Ghi chú từ ảnh');
+
+  const notesAfter = await pool.query('SELECT COUNT(*)::int AS count FROM notes WHERE owner_id = $1', [account.id]);
+  assert.equal(notesAfter.rows[0].count, 1);
 });
