@@ -1,11 +1,17 @@
 'use client';
 
-import { ArrowUpRight, FileText, Image as ImageIcon, MessageCircle, Paperclip, Plus, Send, X } from 'lucide-react';
+import { ArrowUpRight, FileText, Image as ImageIcon, MessageCircle, Paperclip, Plus, Send, Sparkles, X } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { ChatActionCard } from './ChatActionCard';
 import { createChatApiClient, type ChatMessage, type ChatSource } from './chat-api';
 import { CHAT_MAX_ATTACHMENTS, CHAT_MESSAGE_MAX_LENGTH, createChatSession } from './chat-session';
+
+const QUICK_PROMPTS = [
+  'Hôm nay tôi cần làm gì?',
+  'Có việc nào sắp quá hạn không?',
+  'Tóm tắt các ghi chú gần đây',
+];
 
 const chatApi = createChatApiClient();
 const DRAG_THRESHOLD_PX = 5;
@@ -69,14 +75,14 @@ function MessageBubble({ message, onFollowSource }: { message: ChatMessage; onFo
   const speaker = own ? 'Bạn' : 'Trợ lý';
 
   return (
-    <div className={`flex flex-col gap-1 ${own ? 'items-end' : 'items-start'}`}>
-      <span className="px-1 text-xs font-medium text-slate-600 dark:text-slate-300">{speaker}</span>
+    <div className={`flex flex-col gap-1.5 ${own ? 'items-end' : 'items-start'}`}>
+      <span className="px-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">{speaker}</span>
       {message.attachments && message.attachments.length > 0 && (
-        <ul aria-label="Tệp đính kèm" className="flex max-w-[92%] flex-wrap justify-end gap-1.5">
+        <ul aria-label="Tệp đính kèm" className={`flex max-w-[90%] flex-wrap gap-1.5 ${own ? 'justify-end' : 'justify-start'}`}>
           {message.attachments.map((file, idx) => (
             <li
               key={`${file.name}-${idx}`}
-              className="inline-flex max-w-full items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200"
+              className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200"
             >
               {file.mimeType.startsWith('image/') ? (
                 <ImageIcon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />
@@ -89,21 +95,21 @@ function MessageBubble({ message, onFollowSource }: { message: ChatMessage; onFo
           ))}
         </ul>
       )}
-      <p className={`max-w-[92%] rounded-xl px-3 py-2 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap ${
+      <p className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap ${
         own
-          ? 'bg-blue-600 text-white'
-          : 'border border-slate-200 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+          ? 'rounded-tr-sm bg-blue-600 text-white shadow-[0_1px_2px_rgba(37,99,235,0.2)]'
+          : 'rounded-tl-sm border border-slate-200 bg-white text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
       }`}>
         {message.content}
       </p>
       {message.sources && message.sources.length > 0 && (
-        <ul aria-label="Nguồn tham khảo" className="flex w-full flex-wrap gap-x-3 gap-y-1 px-1 pt-1">
+        <ul aria-label="Nguồn tham khảo" className="flex w-full flex-wrap gap-1.5 pt-0.5">
           {message.sources.map((source) => (
             <li key={`${source.type}:${source.id}`} className="min-w-0 max-w-full">
               <Link
                 href={sourceHref(source)}
                 onNavigate={onFollowSource}
-                className="inline-flex max-w-full items-center gap-1 rounded py-1 text-xs font-medium text-blue-700 underline decoration-blue-300 underline-offset-2 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-blue-300"
+                className="inline-flex max-w-full items-center gap-1 rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 transition-colors hover:border-blue-200 hover:bg-blue-100/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-950"
               >
                 <span className="wrap-anywhere">{source.title}</span>
                 <ArrowUpRight aria-hidden="true" className="size-3 shrink-0" strokeWidth={1.75} />
@@ -151,6 +157,10 @@ export function ChatPanel({
   const helpId = useId();
   const sessionFailed = error?.kind === 'session';
   const resolving = operation === 'confirming' || operation === 'canceling';
+
+  useEffect(() => {
+    void session.restore();
+  }, [session]);
 
   useEffect(() => {
     if (!action || action.status !== 'PENDING' || operation || confirmationUncertain) return;
@@ -253,7 +263,10 @@ export function ChatPanel({
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void session.sendMessage();
-    composerRef.current?.focus();
+    if (composerRef.current) {
+      composerRef.current.style.height = 'auto';
+      composerRef.current.focus();
+    }
   }
 
   async function decide(decision: 'confirm' | 'cancel', actionId: string) {
@@ -278,51 +291,92 @@ export function ChatPanel({
           aria-labelledby={titleId}
           onKeyDown={(event) => event.stopPropagation()}
           style={{ transform: `translate3d(${panelOffset.x}px, ${panelOffset.y}px, 0)` }}
-          className="fixed inset-x-3 bottom-36 z-40 flex h-[min(32rem,calc(100dvh-10.5rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:inset-x-auto sm:right-4 sm:w-[400px] md:right-6 md:bottom-22 md:h-[min(36rem,calc(100dvh-7.5rem))] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+          className="fixed inset-x-3 bottom-36 z-40 mx-auto flex h-[min(34rem,calc(100dvh-10.5rem))] w-auto max-w-[420px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-[0_18px_40px_-14px_rgba(15,23,42,0.18)] sm:inset-x-auto sm:right-4 sm:w-[min(410px,calc(100vw-2rem))] md:right-6 md:bottom-22 md:h-[min(37rem,calc(100dvh-7.5rem))] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
         >
           <header
             onPointerDown={(event) => {
               if (event.target instanceof Element && event.target.closest('button')) return;
               startDrag(event, panelRef.current, panelOffset, setPanelOffset);
             }}
-            className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5 select-none active:cursor-grabbing dark:border-slate-800"
+            className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3 select-none active:cursor-grabbing dark:border-slate-800 dark:bg-slate-900"
           >
-            <h2 id={titleId} className="flex items-center gap-2 text-sm font-semibold sm:text-base">
-              <MessageCircle aria-hidden="true" className="size-5 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
-              Trợ lý
-            </h2>
-            <div className="flex items-center gap-1">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-600 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-400">
+                <Sparkles aria-hidden="true" className="size-4" strokeWidth={1.75} />
+              </span>
+              <div className="min-w-0">
+                <h2 id={titleId} className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Trợ lý
+                </h2>
+                <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  {messages.length > 0 ? 'Đang giữ phiên trò chuyện' : 'Hỏi đáp & tạo ghi chú'}
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
+                aria-label="Cuộc trò chuyện mới"
+                title="Bắt đầu cuộc trò chuyện mới"
                 disabled={resolving || sessionFailed}
                 onClick={() => {
                   session.reset();
                   composerRef.current?.focus();
                 }}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50 sm:text-sm dark:text-blue-300 dark:hover:bg-blue-950"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-800 dark:hover:bg-blue-950/60 dark:hover:text-blue-300"
               >
-                <Plus aria-hidden="true" className="size-4" strokeWidth={1.75} />
-                Cuộc trò chuyện mới
+                <Plus aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
+                <span className="hidden sm:inline">Cuộc trò chuyện mới</span>
+                <span className="sm:hidden">Mới</span>
               </button>
               <button
                 type="button"
                 onClick={closeWidget}
                 aria-label="Đóng trợ lý"
-                className="flex size-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-slate-300 dark:hover:bg-slate-800"
+                className="flex size-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
               >
-                <X aria-hidden="true" className="size-5" strokeWidth={1.75} />
+                <X aria-hidden="true" className="size-4.5" strokeWidth={1.75} />
               </button>
             </div>
           </header>
 
-          <div ref={transcriptRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-slate-50 px-4 py-4 dark:bg-slate-950">
+          <div ref={transcriptRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-slate-50 px-4 py-4 dark:bg-slate-950">
             {messages.length === 0 && !sessionFailed && (
-              <div className="space-y-2 px-1 text-sm leading-relaxed text-slate-700 dark:text-slate-200">
-                <p>Hỏi về công việc, lịch và ghi chú, hoặc đính kèm ảnh/tệp (PNG, JPG, WEBP, PDF, TXT, MD, CSV, JSON) để phân tích và chuyển thành ghi chú mới.</p>
-                <p className="text-xs text-slate-600 dark:text-slate-300">Tin nhắn và tệp đính kèm liên quan đến câu hỏi sẽ được gửi đến Gemini để xử lý.</p>
+              <div className="space-y-4 py-1">
+                <div className="flex items-start gap-3">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-600 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-400">
+                    <MessageCircle aria-hidden="true" className="size-4.5" strokeWidth={1.75} />
+                  </span>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Mình có thể giúp gì cho bạn?
+                    </p>
+                    <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                      Hỏi về công việc, lịch, ghi chú hoặc đính kèm ảnh/PDF để tóm tắt và lưu thành ghi chú mới.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {QUICK_PROMPTS.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => {
+                        session.setDraft(prompt);
+                        composerRef.current?.focus();
+                      }}
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-left text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-blue-700 dark:hover:bg-blue-950/50"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  Hỗ trợ PNG, JPG, WEBP, PDF, TXT, MD, CSV, JSON. Nội dung câu hỏi được gửi tới Gemini để xử lý.
+                </p>
               </div>
             )}
-            <div role="log" aria-label="Tin nhắn" className="space-y-3">
+            <div role="log" aria-label="Tin nhắn" className="space-y-4">
               {messages.map((message, index) => (
                 <MessageBubble key={message.clientMessageId ?? index} message={message} onFollowSource={closeWidget} />
               ))}
@@ -338,11 +392,14 @@ export function ChatPanel({
                 onFollowNote={closeWidget}
               />
             )}
-            <div role="status" className="text-sm text-slate-600 dark:text-slate-300">
-              {operation && operationLabels[operation]}
-            </div>
+            {operation && (
+              <div role="status" className="inline-flex items-center gap-2 rounded-2xl rounded-tl-sm border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-600 shadow-xs dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-blue-600 dark:bg-blue-400" />
+                {operationLabels[operation]}
+              </div>
+            )}
             {error && (
-              <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">
                 <p role="alert">{error.message}</p>
                 {sessionFailed && <Link href="/login" className="mt-2 inline-block font-medium underline">Đăng nhập lại</Link>}
                 {!sessionFailed && canRetry && (
@@ -353,7 +410,7 @@ export function ChatPanel({
                       void session.retryMessage();
                       composerRef.current?.focus();
                     }}
-                    className="mt-2 inline-flex min-h-8 items-center rounded-md border border-rose-300 bg-white px-2.5 py-1 text-xs font-medium text-rose-800 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50 dark:border-rose-800 dark:bg-rose-900/40 dark:text-rose-200 dark:hover:bg-rose-900"
+                    className="mt-2 inline-flex min-h-8 items-center rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-medium text-rose-800 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600 disabled:opacity-50 dark:border-rose-800 dark:bg-rose-900/40 dark:text-rose-200 dark:hover:bg-rose-900"
                   >
                     Thử lại
                   </button>
@@ -362,8 +419,8 @@ export function ChatPanel({
             )}
           </div>
 
-          <form onSubmit={send} className="shrink-0 border-t border-slate-200 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800">
-            <label htmlFor={composerId} className="mb-1.5 block text-sm font-medium text-slate-800 dark:text-slate-200">
+          <form onSubmit={send} className="shrink-0 border-t border-slate-200 bg-white px-3.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800 dark:bg-slate-900">
+            <label htmlFor={composerId} className="sr-only">
               Tin nhắn của bạn
             </label>
             {draftFiles.length > 0 && (
@@ -371,7 +428,7 @@ export function ChatPanel({
                 {draftFiles.map((file, index) => (
                   <li
                     key={`${file.name}-${index}`}
-                    className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200"
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200"
                   >
                     {file.type.startsWith('image/') ? (
                       <ImageIcon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />
@@ -392,7 +449,7 @@ export function ChatPanel({
                 ))}
               </ul>
             )}
-            <div className="flex items-end gap-2">
+            <div className="flex items-end gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-1.5 transition-colors focus-within:border-blue-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:focus-within:border-blue-500 dark:focus-within:bg-slate-900">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -412,7 +469,7 @@ export function ChatPanel({
                 title={`Đính kèm tối đa ${CHAT_MAX_ATTACHMENTS} ảnh/PDF/tệp (<= 3 MB)`}
                 disabled={operation !== null || sessionFailed || draftFiles.length >= CHAT_MAX_ATTACHMENTS}
                 onClick={() => fileInputRef.current?.click()}
-                className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-700"
+                className="flex size-9 shrink-0 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-200/70 hover:text-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-45 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-blue-400"
               >
                 <Paperclip aria-hidden="true" className="size-4" strokeWidth={1.75} />
               </button>
@@ -420,11 +477,15 @@ export function ChatPanel({
                 ref={composerRef}
                 id={composerId}
                 aria-describedby={helpId}
-                rows={2}
+                rows={1}
                 maxLength={CHAT_MESSAGE_MAX_LENGTH}
                 readOnly={operation !== null || sessionFailed}
                 value={draft}
-                onChange={(event) => session.setDraft(event.target.value)}
+                onChange={(event) => {
+                  session.setDraft(event.target.value);
+                  event.currentTarget.style.height = 'auto';
+                  event.currentTarget.style.height = `${Math.min(event.currentTarget.scrollHeight, 112)}px`;
+                }}
                 onPaste={(event) => {
                   const pastedFiles = Array.from(event.clipboardData?.files ?? []);
                   if (pastedFiles.length > 0) {
@@ -438,19 +499,22 @@ export function ChatPanel({
                     event.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder="Nhập câu hỏi hoặc đính kèm ảnh/tệp..."
-                className="min-h-14 min-w-0 flex-1 resize-none rounded-lg border border-slate-300 bg-[var(--surface-input)] px-3 py-2 text-base text-slate-900 placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-blue-600 sm:text-sm dark:border-slate-700 dark:text-slate-100 dark:placeholder:text-slate-400"
+                placeholder="Hỏi trợ lý hoặc đính kèm ảnh/tệp..."
+                className="max-h-28 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-2 text-base leading-5 text-slate-900 placeholder:text-slate-400 focus:outline-none sm:text-sm dark:text-slate-100 dark:placeholder:text-slate-500"
               />
               <button
                 type="submit"
                 aria-label="Gửi tin nhắn"
                 disabled={operation !== null || sessionFailed || (!draft.trim() && draftFiles.length === 0)}
-                className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50"
+                className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:bg-slate-200 disabled:text-slate-400 dark:disabled:bg-slate-700 dark:disabled:text-slate-500"
               >
                 <Send aria-hidden="true" className="size-4" strokeWidth={1.75} />
               </button>
             </div>
-            <p id={helpId} className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">Enter để gửi · Shift+Enter xuống dòng · Tối đa 2 tệp (≤ 3 MB)</p>
+            <p id={helpId} className="mt-1.5 flex items-center justify-between gap-2 px-1 text-[11px] text-slate-400 dark:text-slate-500">
+              <span>Enter gửi · Shift+Enter xuống dòng</span>
+              <span>Tối đa 2 tệp (≤ 3 MB)</span>
+            </p>
           </form>
         </section>
       )}
@@ -469,7 +533,7 @@ export function ChatPanel({
         aria-expanded={open}
         aria-controls={dialogId}
         style={{ transform: `translate3d(${bubbleOffset.x}px, ${bubbleOffset.y}px, 0)` }}
-        className="fixed right-4 bottom-20 z-40 flex size-13 cursor-grab touch-none items-center justify-center rounded-full bg-blue-600 text-white shadow-lg shadow-blue-600/30 transition-colors select-none hover:bg-blue-700 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:right-6 md:bottom-6"
+        className="fixed right-4 bottom-20 z-40 flex size-13 cursor-grab touch-none items-center justify-center rounded-full bg-blue-600 text-white ring-4 ring-white/85 shadow-lg shadow-blue-600/25 transition-transform select-none hover:scale-[1.03] hover:bg-blue-700 active:scale-95 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:right-6 md:bottom-6 dark:ring-slate-950/85"
       >
         {open ? (
           <X aria-hidden="true" className="size-6" strokeWidth={2} />

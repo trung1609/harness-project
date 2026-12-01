@@ -419,3 +419,80 @@ test('sendMessage with files uses FormData and CREATE_NOTE triggers onNoteChange
   assert.match(markup, /Tổng tiền: 250\.000đ/u);
   assert.match(markup, /href="\/notes\/note-123"/u);
 });
+
+test('chat session persists across widget close/reload until reset and clears on 404', async () => {
+  const store = new Map();
+  const storage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, v); },
+    removeItem: (k) => { store.delete(k); },
+  };
+  const common = await loadModule('lib/api/client.ts');
+  const apiModule = await loadModule('features/chat/chat-api.ts', { '../../lib/api/client': common });
+  const { createChatSession } = await loadModule('features/chat/chat-session.ts', {
+    '../../lib/api/client': common,
+    './chat-api': apiModule,
+  });
+
+  let seq = 0;
+  let serverStatus = 200;
+  const api = apiModule.createChatApiClient({
+    cookieSource: 'csrf_token=tok',
+    fetchImpl: async (url, init) => {
+      if (url.endsWith('/conversations') && init?.method === 'POST') {
+        return json(201, { id: 'chat-persisted-1' });
+      }
+      if (url.endsWith('/messages')) {
+        return json(200, proposedReply);
+      }
+      if (url.endsWith('/chat-persisted-1')) {
+        if (serverStatus === 404) return json(404, { code: 'CHAT_NOT_FOUND' });
+        return json(200, {
+          id: 'chat-persisted-1',
+          messages: [
+            { role: 'user', content: 'Hôm nay tôi cần làm gì?' },
+            { role: 'assistant', content: 'Kiểm tra công việc trước khi tạo.', kind: 'ANSWER', sources: [] },
+          ],
+          action: proposal,
+        });
+      }
+      return json(500, {});
+    },
+  });
+
+  const firstSession = createChatSession(api, { newMessageId: () => `m-${++seq}`, storage });
+  firstSession.setDraft('Hôm nay tôi cần làm gì?');
+  await firstSession.sendMessage();
+  firstSession.setDraft('Nháp đang gõ dở');
+  assert.equal(firstSession.getSnapshot().conversationId, 'chat-persisted-1');
+
+  // Simulate closing/reopening page: brand new session instance restores from storage + backend
+  const secondSession = createChatSession(api, { newMessageId: () => `m-${++seq}`, storage });
+  await secondSession.restore();
+  assert.equal(secondSession.getSnapshot().conversationId, 'chat-persisted-1');
+  assert.equal(secondSession.getSnapshot().messages.length, 2);
+  assert.equal(secondSession.getSnapshot().draft, 'Nháp đang gõ dở');
+  assert.deepEqual(secondSession.getSnapshot().action, proposal);
+
+  // Explicit "Cuộc trò chuyện mới" clears persisted state
+  secondSession.reset();
+  const thirdSession = createChatSession(api, { newMessageId: () => `m-${++seq}`, storage });
+  await thirdSession.restore();
+  assert.equal(thirdSession.getSnapshot().conversationId, null);
+  assert.equal(thirdSession.getSnapshot().messages.length, 0);
+  assert.equal(thirdSession.getSnapshot().draft, '');
+
+  // Simulate expired conversation on backend (404): clears stale session cleanly
+  thirdSession.setDraft('Câu hỏi cũ');
+  await thirdSession.sendMessage();
+  serverStatus = 404;
+  const fourthSession = createChatSession(api, { newMessageId: () => `m-${++seq}`, storage });
+  await fourthSession.restore();
+  assert.equal(fourthSession.getSnapshot().conversationId, null);
+  assert.equal(fourthSession.getSnapshot().messages.length, 0);
+
+  const panelSource = await readFile(new URL('../../src/features/chat/ChatPanel.tsx', import.meta.url), 'utf8');
+  assert.ok(panelSource.includes('session.restore()'));
+  assert.ok(panelSource.includes('QUICK_PROMPTS'));
+  assert.ok(panelSource.includes('calc(100vw-2rem)'));
+});

@@ -4,6 +4,13 @@ import type { ChatAction, ChatActionStatus, ChatAttachmentMeta, ChatMessage, Cha
 export const CHAT_MESSAGE_MAX_LENGTH = 2000;
 export const CHAT_MAX_ATTACHMENTS = 2;
 export const CHAT_MAX_ATTACHMENTS_BYTES = 3 * 1024 * 1024;
+export const CHAT_SESSION_STORAGE_KEY = 'notebook_chat_session_v1';
+
+export interface ChatStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
 const ALLOWED_MIME_TYPES = new Set([
   'image/png',
   'image/jpeg',
@@ -90,19 +97,87 @@ function requestIssue(error: unknown, operation: ChatOperation): ChatIssue {
   return { kind: 'request', message };
 }
 
+interface PersistedChatSession {
+  conversationId: string | null;
+  messages: ChatMessage[];
+  action: ChatAction | null;
+  executedNoteId: string | null;
+  draft: string;
+}
+
+function readPersistedSession(
+  storage: ChatStorage | null,
+  storageKey: string,
+): PersistedChatSession | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(storageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedChatSession>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      conversationId: typeof parsed.conversationId === 'string' && parsed.conversationId ? parsed.conversationId : null,
+      messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+      action: parsed.action && typeof parsed.action === 'object' ? parsed.action : null,
+      executedNoteId: typeof parsed.executedNoteId === 'string' ? parsed.executedNoteId : null,
+      draft: typeof parsed.draft === 'string' ? parsed.draft : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function createChatSession(
   api: ReturnType<typeof createChatApiClient>,
-  { newMessageId = () => crypto.randomUUID() }: {
+  {
+    newMessageId = () => crypto.randomUUID(),
+    storage,
+    storageKey = CHAT_SESSION_STORAGE_KEY,
+  }: {
     newMessageId?: () => string;
+    storage?: ChatStorage | null;
+    storageKey?: string;
   } = {},
 ) {
+  const effectiveStorage =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? window.localStorage
+        : null;
   let state = initialState;
   let generation = 0;
   let retryMessage: ChatMessageInput | null = null;
   const listeners = new Set<() => void>();
 
+  function persist(next: ChatSessionState) {
+    if (!effectiveStorage) return;
+    try {
+      const hasData =
+        next.conversationId !== null ||
+        next.messages.length > 0 ||
+        next.action !== null ||
+        next.draft.length > 0;
+      if (!hasData) {
+        effectiveStorage.removeItem(storageKey);
+        return;
+      }
+      const snapshot: PersistedChatSession = {
+        conversationId: next.conversationId,
+        messages: next.messages,
+        action: next.action,
+        executedNoteId: next.executedNoteId,
+        draft: next.draft,
+      };
+      effectiveStorage.setItem(storageKey, JSON.stringify(snapshot));
+    } catch {
+      // Ignore storage quota/availability errors in restricted browser contexts.
+    }
+  }
+
   function update(patch: Partial<ChatSessionState>) {
     state = { ...state, ...patch };
+    persist(state);
     listeners.forEach((listener) => listener());
   }
 
@@ -216,6 +291,50 @@ export function createChatSession(
     reset() {
       if (state.operation === 'confirming' || state.operation === 'canceling' || state.error?.kind === 'session') return;
       reset();
+    },
+    async restore() {
+      const saved = readPersistedSession(effectiveStorage, storageKey);
+      if (!saved) return;
+      if (state.conversationId || state.messages.length > 0 || state.operation) return;
+
+      const initialGeneration = generation;
+      update({
+        conversationId: saved.conversationId,
+        messages: saved.messages,
+        action: saved.action,
+        executedNoteId: saved.executedNoteId,
+        draft: saved.draft,
+      });
+
+      if (!saved.conversationId) return;
+      try {
+        const server = await api.getConversation(saved.conversationId);
+        if (generation !== initialGeneration) return;
+        const nextMessages =
+          Array.isArray(server.messages) && server.messages.length >= state.messages.length
+            ? server.messages
+            : state.messages;
+        const nextAction = server.action !== undefined ? server.action : state.action;
+        const nextExecutedNoteId =
+          nextAction?.status === 'EXECUTED' &&
+          nextAction.kind === 'CREATE_NOTE' &&
+          nextAction.id === state.action?.id
+            ? state.executedNoteId
+            : null;
+        update({
+          conversationId: server.id || saved.conversationId,
+          messages: nextMessages,
+          action: nextAction ?? null,
+          executedNoteId: nextExecutedNoteId,
+        });
+      } catch (error) {
+        if (generation !== initialGeneration) return;
+        if (isSessionFailure(error)) {
+          reset('', sessionIssue);
+        } else if (error instanceof ApiError && (error.status === 404 || error.status === 410)) {
+          reset();
+        }
+      }
     },
     expireAction,
     async sendMessage() {
