@@ -1,6 +1,6 @@
 {
-  "phase": "Phase 7 — Harness improvement",
-  "task": "All roadmap phases (0–7) complete",
+  "phase": "Phase 9 — App-scoped Gemini Chatbot",
+  "task": "Tasks 1–5 complete and verified locally (live Gemini key/model and deploy remain user-gated)",
   "status": "COMPLETE",
   "completed": [
     "Phase 0 Harness Foundation complete",
@@ -23,12 +23,14 @@
     "Phase 5 local system verification complete (all BE integration/contract, FE E2E, npm audit, and Harness checks passed)",
     "Phase 6 Vercel Production deployments (personal-notebook-api and personal-notebook-web) live and /api/v1/health rewrite verified; handoff report recorded",
     "Phase 7 Harness improvements (evidence-path validation, agent rule/skill coverage, .gitleaks.toml build-artifact allowlist) verified",
-    "Phase 8 UI/UX & Feature Enhancements (EN-01 through EN-06) implemented and verified locally"
+    "Phase 8 UI/UX & Feature Enhancements (EN-01 through EN-06) implemented and verified locally",
+    "Phase 9 App-scoped Gemini Chatbot (Tasks 1–5) implemented, reviewed, and verified locally on disposable DB/Redis, loopback HTTP Gemini simulator, and headless Chrome CDP"
   ],
   "blocked": [],
   "issues": [
     "Vercel routing, Gmail delivery and retry, and direct Cloudinary upload at 10 MB require staging verification",
     "Neon storage monitoring and off-provider backup and restore require implementation and staging verification",
+    "Live Gemini API model verification, live semantic scope eval, and production deployment with CHAT_ENABLED=true remain user-environment actions",
     "Operational settings and deferred specification details are listed in docs/REQUIREMENTS.md",
     "Environment limitations are recorded in the Phase 0 report"
   ],
@@ -39,12 +41,17 @@
     "docs/specs/auth-and-support.md",
     "docs/specs/openapi.json",
     "docs/specs/deployment-and-verification.md",
+    "docs/specs/chatbot-design.md",
     "docs/plans/phase-2-01.md",
     "docs/plans/phase-3-implementation.md",
     "docs/plans/phase-8-enhancements.md",
+    "docs/plans/phase-9-chatbot.md",
+    "docs/guides/chatbot-practice.md",
     "docs/runbooks/deployment-and-recovery.md",
+    "docs/runbooks/chatbot.md",
     "docs/reports/phase-5-verification.md",
     "docs/reports/phase-6-handoff.md",
-    "docs/reports/phase-7-harness-improvement.md"
+    "docs/reports/phase-7-harness-improvement.md",
+    "docs/reports/phase-9-chatbot-verification.md"
   ]
 }

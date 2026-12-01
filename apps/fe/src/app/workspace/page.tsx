@@ -46,6 +46,7 @@ import { Suspense, useCallback, useEffect, useState, type FormEvent } from 'reac
 import { ChangePasswordCard } from '../../features/auth/ChangePasswordCard';
 import { createAuthApiClient } from '../../features/auth/auth-api';
 import { createAuthWorkflow } from '../../features/auth/auth-state';
+import { ChatPanel } from '../../features/chat/ChatPanel';
 import {
   createInsightsApiClient,
   type InsightsSummary,
@@ -2501,6 +2502,12 @@ function WorkspaceContent() {
         activeTab={tab}
         onSelectTab={(next) => setTab(next)}
         onQuickCreate={() => openCreateModalForDate()}
+      />
+
+      <ChatPanel
+        onTaskChanged={() => {
+          void refreshTasksViews().catch(() => toast.error('Không thể tải lại công việc.'));
+        }}
       />
 
       <TaskDetailDrawer

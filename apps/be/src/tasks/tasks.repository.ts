@@ -82,7 +82,7 @@ const TASK_SELECT = `
  * PostgreSQL repository for owned tasks and task-note links.
  */
 export class TasksRepository {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pick<Pool, 'query'>) {}
 
   async createStandalone(
     ownerId: string,
@@ -124,6 +124,23 @@ export class TasksRepository {
       [ownerId, taskId],
     );
     return result.rows[0] ? mapTaskRow(result.rows[0]) : null;
+  }
+
+  /** Locks an active task on a transaction connection and preserves PostgreSQL timestamp precision. */
+  async lockOwnedById(
+    ownerId: string,
+    taskId: string,
+  ): Promise<{ task: TaskRecord; version: string } | null> {
+    const result = await this.pool.query<TaskRow & { task_version: string }>(
+      `SELECT ${TASK_SELECT},
+              TO_CHAR(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS task_version
+       FROM tasks
+       WHERE owner_id = $1 AND id = $2 AND deleted_at IS NULL
+       FOR UPDATE`,
+      [ownerId, taskId],
+    );
+    const row = result.rows[0];
+    return row ? { task: mapTaskRow(row), version: row.task_version } : null;
   }
 
   async listOwned(
