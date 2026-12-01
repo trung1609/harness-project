@@ -21,8 +21,9 @@ export const CHAT_TOOLS:FunctionDeclaration[]=[
   {name:'get_note',description:'Đọc ghi chú theo id, chỉ trong tài khoản hiện tại.',parametersJsonSchema:schema({noteId:text},['noteId'])},
   {name:'propose_task_create',description:'Chuẩn bị đề xuất tạo MỘT task TODO; không ghi task. Cần hỏi người dùng khi thiếu ngày, giờ kết thúc. Chờ nút xác nhận.',parametersJsonSchema:schema(props,Object.keys(props))},
   {name:'propose_task_update',description:'Đề xuất sửa MỘT lần xuất hiện của task, không ghi task. Nếu trùng tên hãy hỏi/chọn đúng id. Không tự xác nhận.',parametersJsonSchema:schema({taskId:text,...props,progress:{type:'string',enum:['TODO','IN_PROGRESS','DONE']}},['taskId'])},
+  {name:'propose_note_create',description:'Đề xuất tạo MỘT ghi chú mới (từ phân tích ảnh/tệp hoặc tóm tắt theo yêu cầu); không tự ghi DB. Chờ nút xác nhận.',parametersJsonSchema:schema({title:{...text,description:'Tiêu đề ghi chú ngắn gọn, 1-200 ký tự'},content:{...text,description:'Nội dung ghi chú dạng văn bản rõ ràng (có thể nhiều dòng)'},startsAt:{...text,description:'Ngày YYYY-MM-DD hoặc ISO timestamp, mặc định hôm nay'}},['title','content'])},
 ];
-export interface Proposal {kind:'CREATE_TASK'|'UPDATE_TASK';args:Record<string,unknown>}
+export interface Proposal {kind:'CREATE_TASK'|'UPDATE_TASK'|'CREATE_NOTE';args:Record<string,unknown>}
 export interface ToolResult {data:unknown;sources:ChatSource[];proposal?:Proposal}
 function boundedString(value:unknown,max=200):string|undefined {
   if(value===undefined) return undefined;
@@ -49,6 +50,22 @@ function filter(args:Record<string,unknown>):ChatTaskFilter {
 function noteText(body:string) {
   const clean=body.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/giu,'').replace(/<[^>]*>/gu,' ').replace(/&nbsp;/giu,' ').replace(/&amp;/giu,'&').replace(/\s+/gu,' ').trim();
   return {body:clean.slice(0,8000),truncated:clean.length>8000};
+}
+function escapeHtml(value:string):string {
+  return value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+}
+function formatNoteHtml(content:string):string {
+  const lines=content.replace(/\r\n?/gu,'\n').split('\n').map(l=>l.trimEnd());
+  const html=lines.map(line=>line.trim()?`<p>${escapeHtml(line)}</p>`:'').filter(Boolean).join('');
+  return html||'<p></p>';
+}
+function normalizeNoteStartsAt(raw:unknown,now:Date):string {
+  if(raw===undefined)return now.toISOString();
+  if(typeof raw!=='string')throw new ValidationAppException('Ngày ghi chú không hợp lệ.');
+  if(/^\d{4}-\d{2}-\d{2}$/u.test(raw))return new Date(`${validateChatDate(raw)}T00:00:00+07:00`).toISOString();
+  const parsed=new Date(raw);
+  if(Number.isNaN(parsed.getTime()))throw new ValidationAppException('Ngày ghi chú phải hợp lệ.');
+  return parsed.toISOString();
 }
 export class ChatTools {
   private readonly notes:NotesService;
@@ -99,6 +116,24 @@ export class ChatTools {
       }
       const proposal:Proposal={kind:create?'CREATE_TASK':'UPDATE_TASK',args};
       return {data:{preview:args,pendingConfirmation:true,warning:'Đây là bản nháp, công việc chưa được tạo/sửa.'},sources:[],proposal};
+    }
+    if(name==='propose_note_create') {
+      onlyFields(args,['title','content','startsAt']);
+      if(typeof args.title!=='string'||!args.title.trim()||args.title.includes('\u0000')||Array.from(args.title.trim()).length>200) {
+        throw new ValidationAppException('Tiêu đề ghi chú phải có 1-200 ký tự.');
+      }
+      if(typeof args.content!=='string'||!args.content.trim()||args.content.includes('\u0000')||Array.from(args.content).length>50_000) {
+        throw new ValidationAppException('Nội dung ghi chú phải có 1-50.000 ký tự.');
+      }
+      const title=args.title.trim();
+      const body=formatNoteHtml(args.content.trim());
+      const startsAt=normalizeNoteStartsAt(args.startsAt,now);
+      const noteArgs={title,body,startsAt};
+      return {
+        data:{preview:{title,content:args.content.trim(),startsAt},pendingConfirmation:true,warning:'Đây là bản nháp, ghi chú chưa được lưu.'},
+        sources:[],
+        proposal:{kind:'CREATE_NOTE',args:noteArgs},
+      };
     }
     throw new ValidationAppException('Công cụ này không thuộc phạm vi trợ lý.');
   }

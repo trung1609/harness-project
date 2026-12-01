@@ -97,7 +97,8 @@ export async function apiFetch<T>(
     ...(options.headers ?? {}),
   };
 
-  if (options.body !== undefined) {
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (!isFormData && options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
 
@@ -112,7 +113,11 @@ export async function apiFetch<T>(
     method,
     credentials: 'include',
     headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    body: isFormData
+      ? (options.body as FormData)
+      : options.body !== undefined
+        ? JSON.stringify(options.body)
+        : undefined,
   });
 
   if (

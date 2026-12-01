@@ -6,9 +6,14 @@ export interface ScopeRoute {
   mode?: 'READ' | 'WRITE' | 'HELP';
 }
 export interface ChatSource { type: 'task' | 'note'; id: string; title: string }
+export interface ChatAttachmentMeta {
+  name: string;
+  mimeType: string;
+  size: number;
+}
 export interface ChatActionView {
   id: string;
-  kind: 'CREATE_TASK' | 'UPDATE_TASK';
+  kind: 'CREATE_TASK' | 'UPDATE_TASK' | 'CREATE_NOTE';
   status: 'PENDING' | 'EXECUTED' | 'CANCELLED' | 'EXPIRED' | 'STALE';
   before: Record<string, unknown> | null;
   after: Record<string, unknown>;
@@ -25,6 +30,7 @@ export interface ChatMessage {
   content: string;
   kind?: ChatReply['kind'];
   sources?: ChatSource[];
+  attachments?: ChatAttachmentMeta[];
   action?: ChatActionView;
   clientMessageId?: string;
 }

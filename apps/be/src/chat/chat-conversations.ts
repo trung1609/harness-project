@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { ConflictAppException, NotFoundAppException, TooManyRequestsAppException } from '../common/exceptions/domain-exceptions.js';
-import type { ChatMessage, ChatReply, Conversation } from './chat.types.js';
+import type { ChatAttachmentMeta, ChatMessage, ChatReply, Conversation } from './chat.types.js';
 
 const TTL=86_400;
 const unlock="if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('del',KEYS[1]) end return 0";
@@ -25,27 +25,36 @@ export class ChatConversations {
     if (!raw) throw new NotFoundAppException('Cuộc trò chuyện không tồn tại hoặc đã hết hạn.','CHAT_NOT_FOUND');
     return JSON.parse(raw) as Conversation;
   }
-  async cached(owner:string,id:string,clientId:string,message:string):Promise<ChatReply|undefined> {
+  async cached(owner:string,id:string,clientId:string,message:string,digest=''):Promise<ChatReply|undefined> {
     const raw=await this.redis.get(`${this.key(owner,id)}:reply:${clientId}`);
     if (!raw) return undefined;
-    const cached=JSON.parse(raw) as {message:string;reply:ChatReply};
-    if (cached.message!==message) throw new ConflictAppException('Mã tin nhắn đã được dùng cho nội dung khác.','CHAT_MESSAGE_CONFLICT');
+    const cached=JSON.parse(raw) as {message:string;digest?:string;reply:ChatReply};
+    if (cached.message!==message||(cached.digest??'')!==digest) throw new ConflictAppException('Mã tin nhắn đã được dùng cho nội dung khác.','CHAT_MESSAGE_CONFLICT');
     return cached.reply;
   }
-  async save(conversation:Conversation,input:{message:string;clientMessageId:string},reply:ChatReply):Promise<void> {
-    conversation.messages.push({role:'user',content:input.message,clientMessageId:input.clientMessageId},{role:'assistant',content:reply.reply,kind:reply.kind,sources:reply.sources,action:reply.action});
+  async save(
+    conversation:Conversation,
+    input:{message:string;clientMessageId:string;attachments?:ChatAttachmentMeta[];digest?:string},
+    reply:ChatReply,
+  ):Promise<void> {
+    const userMessage:ChatMessage={role:'user',content:input.message,clientMessageId:input.clientMessageId};
+    if (input.attachments?.length) userMessage.attachments=input.attachments;
+    conversation.messages.push(userMessage,{role:'assistant',content:reply.reply,kind:reply.kind,sources:reply.sources,action:reply.action});
     conversation.messages=conversation.messages.slice(-20);
     while (conversation.messages.length>2 && conversation.messages.reduce((sum,m)=>sum+m.content.length,0)>20_000) conversation.messages.splice(0,2);
     const result=await this.redis.multi()
       .set(this.key(conversation.ownerId,conversation.id),JSON.stringify(conversation),'EX',TTL)
-      .set(`${this.key(conversation.ownerId,conversation.id)}:reply:${input.clientMessageId}`,JSON.stringify({message:input.message,reply}),'EX',TTL).exec();
+      .set(`${this.key(conversation.ownerId,conversation.id)}:reply:${input.clientMessageId}`,JSON.stringify({message:input.message,digest:input.digest??'',reply}),'EX',TTL).exec();
     if (!result || result.some(r=>r[0])) throw new Error('Redis save unavailable');
   }
   relevantHistory(messages:ChatMessage[]):ChatMessage[] {
     const result:ChatMessage[]=[];
     for(let i=0;i<messages.length-1;i+=2) {
       if (messages[i+1]?.kind==='REFUSAL') continue;
-      result.push({role:'user',content:messages[i].content},{role:'assistant',content:messages[i+1].content});
+      const attached=messages[i].attachments?.length
+        ? `\n[Đã đính kèm: ${messages[i].attachments!.map(a=>`${a.name} (${a.mimeType})`).join(', ')}]`
+        : '';
+      result.push({role:'user',content:`${messages[i].content}${attached}`},{role:'assistant',content:messages[i+1].content});
     }
     return result;
   }

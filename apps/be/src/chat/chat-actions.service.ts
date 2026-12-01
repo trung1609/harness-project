@@ -8,6 +8,7 @@ import {
   ValidationAppException,
 } from '../common/exceptions/domain-exceptions.js';
 import { NotesRepository } from '../notes/notes.repository.js';
+import { NotesService } from '../notes/notes.service.js';
 import { validateSameDaySlot, type TaskProgress } from '../tasks/task-status.js';
 import { TasksRepository, type TaskRecord } from '../tasks/tasks.repository.js';
 import { TasksService } from '../tasks/tasks.service.js';
@@ -21,12 +22,24 @@ type TaskFields = {
   endTime: string;
   progress: TaskProgress;
 };
+type NoteFields = {
+  title: string;
+  body: string;
+  startsAt: string;
+};
 type TaskSnapshot = TaskFields & { taskId: string; seriesId: string | null };
 type ActionStatus = ChatActionView['status'];
 type ActionDetails =
   | {
       kind: 'CREATE_TASK';
       payload: TaskFields;
+      before_values: null;
+      target_task_id: null;
+      target_version: null;
+    }
+  | {
+      kind: 'CREATE_NOTE';
+      payload: NoteFields;
       before_values: null;
       target_task_id: null;
       target_version: null;
@@ -50,6 +63,7 @@ type ConfirmOutcome =
 
 const CREATE_FIELDS = ['title', 'scheduledDate', 'startTime', 'endTime'];
 const UPDATE_FIELDS = [...CREATE_FIELDS, 'progress', 'taskId'];
+const NOTE_FIELDS = ['title', 'body', 'startsAt'];
 const RETENTION_CUTOFF = "statement_timestamp() - INTERVAL '168 hours'";
 const ACTION_SELECT = `
   id, kind, payload, before_values, target_task_id, status, expires_at, result,
@@ -127,7 +141,10 @@ export class ChatActionsService {
     args: Record<string, unknown>,
   ): Promise<ChatActionView> {
     const input = validateObject(args);
-    onlyFields(input, kind === 'CREATE_TASK' ? CREATE_FIELDS : UPDATE_FIELDS);
+    onlyFields(
+      input,
+      kind === 'CREATE_TASK' ? CREATE_FIELDS : kind === 'CREATE_NOTE' ? NOTE_FIELDS : UPDATE_FIELDS,
+    );
     return this.transaction(async (client) => {
       await lockConversation(client, conversationId);
       await client.query(
@@ -138,7 +155,9 @@ export class ChatActionsService {
       );
       const details = kind === 'CREATE_TASK'
         ? this.prepareCreate(input)
-        : await this.prepareUpdate(client, ownerId, input);
+        : kind === 'CREATE_NOTE'
+          ? this.prepareCreateNote(input)
+          : await this.prepareUpdate(client, ownerId, input);
       const { rows } = await client.query<ActionRow>(
         `INSERT INTO chat_actions (
            id, owner_id, conversation_id, kind, target_task_id, target_updated_at,
@@ -198,15 +217,25 @@ export class ChatActionsService {
         }
       }
 
-      const task = action.kind === 'CREATE_TASK'
-        ? await service.createTask(ownerId, action.payload)
-        : await this.applyUpdate(service, ownerId, action.target_task_id, action.payload);
+      let createdOrUpdated: unknown;
+      if (action.kind === 'CREATE_NOTE') {
+        const notesService = new NotesService(new NotesRepository(client));
+        createdOrUpdated = await notesService.createNote(ownerId, {
+          title: action.payload.title,
+          body: action.payload.body,
+          startsAt: new Date(action.payload.startsAt),
+        });
+      } else {
+        createdOrUpdated = action.kind === 'CREATE_TASK'
+          ? await service.createTask(ownerId, action.payload)
+          : await this.applyUpdate(service, ownerId, action.target_task_id, action.payload);
+      }
       const { rows } = await client.query<{ result: unknown }>(
         `UPDATE chat_actions
          SET status = 'EXECUTED', result = $3, executed_at = clock_timestamp()
          WHERE owner_id = $1 AND id = $2
          RETURNING result`,
-        [ownerId, action.id, task],
+        [ownerId, action.id, createdOrUpdated],
       );
       return { status: 'EXECUTED', result: rows[0].result };
     });
@@ -251,6 +280,36 @@ export class ChatActionsService {
         scheduledDate: validateChatDate(input.scheduledDate),
         ...readSlot(input.startTime, input.endTime),
         progress: 'TODO',
+      },
+      before_values: null,
+      target_task_id: null,
+      target_version: null,
+    };
+  }
+
+  private prepareCreateNote(input: Record<string, unknown>): Extract<ActionDetails, { kind: 'CREATE_NOTE' }> {
+    const title = typeof input.title === 'string' ? input.title.trim() : '';
+    if (!title || title.includes('\u0000') || Array.from(title).length > 200) {
+      throw new ValidationAppException('Tiêu đề ghi chú phải có từ 1 đến 200 ký tự.');
+    }
+    const body = typeof input.body === 'string' ? input.body : '';
+    if (!body.trim() || body.includes('\u0000') || Array.from(body).length > 100_000) {
+      throw new ValidationAppException('Nội dung ghi chú không hợp lệ.');
+    }
+    const rawStartsAt = input.startsAt === undefined ? new Date().toISOString() : input.startsAt;
+    if (typeof rawStartsAt !== 'string') {
+      throw new ValidationAppException('Ngày ghi chú không hợp lệ.');
+    }
+    const parsedDate = new Date(rawStartsAt);
+    if (Number.isNaN(parsedDate.getTime())) {
+      throw new ValidationAppException('Ngày ghi chú phải hợp lệ.');
+    }
+    return {
+      kind: 'CREATE_NOTE',
+      payload: {
+        title,
+        body,
+        startsAt: parsedDate.toISOString(),
       },
       before_values: null,
       target_task_id: null,

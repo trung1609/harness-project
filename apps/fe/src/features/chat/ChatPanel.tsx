@@ -1,11 +1,11 @@
 'use client';
 
-import { ArrowUpRight, MessageCircle, Plus, Send, X } from 'lucide-react';
+import { ArrowUpRight, FileText, Image as ImageIcon, MessageCircle, Paperclip, Plus, Send, X } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { ChatActionCard } from './ChatActionCard';
 import { createChatApiClient, type ChatMessage, type ChatSource } from './chat-api';
-import { CHAT_MESSAGE_MAX_LENGTH, createChatSession } from './chat-session';
+import { CHAT_MAX_ATTACHMENTS, CHAT_MESSAGE_MAX_LENGTH, createChatSession } from './chat-session';
 
 const chatApi = createChatApiClient();
 const DRAG_THRESHOLD_PX = 5;
@@ -58,6 +58,12 @@ function sourceHref(source: ChatSource): string {
   return source.type === 'note' ? `/notes/${encodeURIComponent(source.id)}` : '/workspace?tab=tasks';
 }
 
+function formatBytes(size: number): string {
+  if (size >= 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+  if (size >= 1024) return `${Math.max(1, Math.round(size / 1024))} KB`;
+  return `${size} B`;
+}
+
 function MessageBubble({ message, onFollowSource }: { message: ChatMessage; onFollowSource: () => void }) {
   const own = message.role === 'user';
   const speaker = own ? 'Bạn' : 'Trợ lý';
@@ -65,6 +71,24 @@ function MessageBubble({ message, onFollowSource }: { message: ChatMessage; onFo
   return (
     <div className={`flex flex-col gap-1 ${own ? 'items-end' : 'items-start'}`}>
       <span className="px-1 text-xs font-medium text-slate-600 dark:text-slate-300">{speaker}</span>
+      {message.attachments && message.attachments.length > 0 && (
+        <ul aria-label="Tệp đính kèm" className="flex max-w-[92%] flex-wrap justify-end gap-1.5">
+          {message.attachments.map((file, idx) => (
+            <li
+              key={`${file.name}-${idx}`}
+              className="inline-flex max-w-full items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200"
+            >
+              {file.mimeType.startsWith('image/') ? (
+                <ImageIcon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />
+              ) : (
+                <FileText aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />
+              )}
+              <span className="truncate">{file.name}</span>
+              <span className="shrink-0 opacity-75">· {formatBytes(file.size)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <p className={`max-w-[92%] rounded-xl px-3 py-2 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap ${
         own
           ? 'bg-blue-600 text-white'
@@ -92,22 +116,33 @@ function MessageBubble({ message, onFollowSource }: { message: ChatMessage; onFo
   );
 }
 
-export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
+export function ChatPanel({
+  onTaskChanged,
+  onNoteChanged,
+}: {
+  onTaskChanged: () => void;
+  onNoteChanged?: () => void;
+}) {
   const launcherRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
   const suppressNextClickRef = useRef(false);
   const onTaskChangedRef = useRef(onTaskChanged);
+  const onNoteChangedRef = useRef(onNoteChanged);
   useEffect(() => {
     onTaskChangedRef.current = onTaskChanged;
   }, [onTaskChanged]);
+  useEffect(() => {
+    onNoteChangedRef.current = onNoteChanged;
+  }, [onNoteChanged]);
 
   const [session] = useState(() => createChatSession(chatApi));
   const [open, setOpen] = useState(false);
   const [bubbleOffset, setBubbleOffset] = useState<DragOffset>({ x: 0, y: 0 });
   const [panelOffset, setPanelOffset] = useState<DragOffset>({ x: 0, y: 0 });
-  const { action, canRetry, confirmationUncertain, draft, error, messages, operation } = useSyncExternalStore(
+  const { action, canRetry, confirmationUncertain, draft, draftFiles, error, executedNoteId, messages, operation } = useSyncExternalStore(
     session.subscribe, session.getSnapshot, session.getSnapshot,
   );
   const dialogId = useId();
@@ -222,7 +257,12 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
   }
 
   async function decide(decision: 'confirm' | 'cancel', actionId: string) {
-    await session.resolveAction(decision, actionId, () => onTaskChangedRef.current());
+    await session.resolveAction(
+      decision,
+      actionId,
+      () => onTaskChangedRef.current(),
+      () => onNoteChangedRef.current?.(),
+    );
     if (open) composerRef.current?.focus();
   }
 
@@ -278,8 +318,8 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
           <div ref={transcriptRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-slate-50 px-4 py-4 dark:bg-slate-950">
             {messages.length === 0 && !sessionFailed && (
               <div className="space-y-2 px-1 text-sm leading-relaxed text-slate-700 dark:text-slate-200">
-                <p>Hỏi về công việc, lịch và ghi chú trong ứng dụng. Bạn cũng có thể yêu cầu tạo hoặc sửa một công việc.</p>
-                <p className="text-xs text-slate-600 dark:text-slate-300">Tin nhắn và dữ liệu liên quan đến câu hỏi có thể được gửi đến Gemini để xử lý.</p>
+                <p>Hỏi về công việc, lịch và ghi chú, hoặc đính kèm ảnh/tệp (PNG, JPG, WEBP, PDF, TXT, MD, CSV, JSON) để phân tích và chuyển thành ghi chú mới.</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300">Tin nhắn và tệp đính kèm liên quan đến câu hỏi sẽ được gửi đến Gemini để xử lý.</p>
               </div>
             )}
             <div role="log" aria-label="Tin nhắn" className="space-y-3">
@@ -291,9 +331,11 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
               <ChatActionCard
                 key={action.id}
                 action={action}
+                executedNoteId={executedNoteId}
                 busy={operation !== null}
                 confirmationUncertain={confirmationUncertain}
                 onDecision={(decision, actionId) => { void decide(decision, actionId); }}
+                onFollowNote={closeWidget}
               />
             )}
             <div role="status" className="text-sm text-slate-600 dark:text-slate-300">
@@ -324,7 +366,56 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
             <label htmlFor={composerId} className="mb-1.5 block text-sm font-medium text-slate-800 dark:text-slate-200">
               Tin nhắn của bạn
             </label>
+            {draftFiles.length > 0 && (
+              <ul aria-label="Tệp chuẩn bị gửi" className="mb-2 flex flex-wrap gap-1.5">
+                {draftFiles.map((file, index) => (
+                  <li
+                    key={`${file.name}-${index}`}
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-200"
+                  >
+                    {file.type.startsWith('image/') ? (
+                      <ImageIcon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />
+                    ) : (
+                      <FileText aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />
+                    )}
+                    <span className="max-w-36 truncate">{file.name}</span>
+                    <span className="shrink-0 opacity-75">({formatBytes(file.size)})</span>
+                    <button
+                      type="button"
+                      onClick={() => session.removeFile(index)}
+                      aria-label={`Gỡ ${file.name}`}
+                      className="rounded p-0.5 hover:bg-blue-200/70 dark:hover:bg-blue-900"
+                    >
+                      <X aria-hidden="true" className="size-3" strokeWidth={2} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="flex items-end gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.md,.markdown,.csv,.json,image/png,image/jpeg,image/webp,application/pdf,text/plain,text/markdown,text/csv,application/json"
+                className="sr-only"
+                onChange={(event) => {
+                  const list = event.target.files ? Array.from(event.target.files) : [];
+                  if (list.length > 0) session.addFiles(list);
+                  event.target.value = '';
+                  composerRef.current?.focus();
+                }}
+              />
+              <button
+                type="button"
+                aria-label="Đính kèm ảnh hoặc tệp"
+                title={`Đính kèm tối đa ${CHAT_MAX_ATTACHMENTS} ảnh/PDF/tệp (<= 3 MB)`}
+                disabled={operation !== null || sessionFailed || draftFiles.length >= CHAT_MAX_ATTACHMENTS}
+                onClick={() => fileInputRef.current?.click()}
+                className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-700"
+              >
+                <Paperclip aria-hidden="true" className="size-4" strokeWidth={1.75} />
+              </button>
               <textarea
                 ref={composerRef}
                 id={composerId}
@@ -334,25 +425,32 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
                 readOnly={operation !== null || sessionFailed}
                 value={draft}
                 onChange={(event) => session.setDraft(event.target.value)}
+                onPaste={(event) => {
+                  const pastedFiles = Array.from(event.clipboardData?.files ?? []);
+                  if (pastedFiles.length > 0) {
+                    event.preventDefault();
+                    session.addFiles(pastedFiles);
+                  }
+                }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
                     event.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder="Ví dụ: Hôm nay tôi có công việc gì?"
+                placeholder="Nhập câu hỏi hoặc đính kèm ảnh/tệp..."
                 className="min-h-14 min-w-0 flex-1 resize-none rounded-lg border border-slate-300 bg-[var(--surface-input)] px-3 py-2 text-base text-slate-900 placeholder:text-slate-500 focus-visible:outline-2 focus-visible:outline-blue-600 sm:text-sm dark:border-slate-700 dark:text-slate-100 dark:placeholder:text-slate-400"
               />
               <button
                 type="submit"
                 aria-label="Gửi tin nhắn"
-                disabled={operation !== null || sessionFailed || !draft.trim()}
+                disabled={operation !== null || sessionFailed || (!draft.trim() && draftFiles.length === 0)}
                 className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50"
               >
                 <Send aria-hidden="true" className="size-4" strokeWidth={1.75} />
               </button>
             </div>
-            <p id={helpId} className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">Enter để gửi · Shift + Enter để xuống dòng</p>
+            <p id={helpId} className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">Enter để gửi · Shift+Enter xuống dòng · Tối đa 2 tệp (≤ 3 MB)</p>
           </form>
         </section>
       )}

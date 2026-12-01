@@ -1,7 +1,20 @@
 import { ApiError } from '../../lib/api/client';
-import type { ChatAction, ChatActionStatus, ChatMessage, ChatMessageInput, createChatApiClient } from './chat-api';
+import type { ChatAction, ChatActionStatus, ChatAttachmentMeta, ChatMessage, ChatMessageInput, createChatApiClient } from './chat-api';
 
 export const CHAT_MESSAGE_MAX_LENGTH = 2000;
+export const CHAT_MAX_ATTACHMENTS = 2;
+export const CHAT_MAX_ATTACHMENTS_BYTES = 3 * 1024 * 1024;
+const ALLOWED_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'application/pdf',
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  'application/json',
+]);
+const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.pdf', '.txt', '.md', '.markdown', '.csv', '.json']);
 
 type ChatOperation = 'sending' | 'confirming' | 'canceling';
 type ChatIssue = { kind: 'request' | 'session'; message: string };
@@ -10,7 +23,9 @@ interface ChatSessionState {
   conversationId: string | null;
   messages: ChatMessage[];
   action: ChatAction | null;
+  executedNoteId: string | null;
   draft: string;
+  draftFiles: File[];
   operation: ChatOperation | null;
   error: ChatIssue | null;
   canRetry: boolean;
@@ -21,12 +36,30 @@ const initialState: ChatSessionState = {
   conversationId: null,
   messages: [],
   action: null,
+  executedNoteId: null,
   draft: '',
+  draftFiles: [],
   operation: null,
   error: null,
   canRetry: false,
   confirmationUncertain: false,
 };
+
+function isAllowedFile(file: File): boolean {
+  const mime = (file.type || '').split(';', 1)[0].trim().toLowerCase();
+  if (ALLOWED_MIME_TYPES.has(mime)) return true;
+  const lower = file.name.toLowerCase();
+  const dot = lower.lastIndexOf('.');
+  return dot >= 0 && ALLOWED_EXTENSIONS.has(lower.slice(dot));
+}
+
+function fileToMeta(file: File): ChatAttachmentMeta {
+  return {
+    name: file.name || 'tep-dinh-kem',
+    mimeType: file.type || 'application/octet-stream',
+    size: file.size,
+  };
+}
 
 const sessionIssue: ChatIssue = {
   kind: 'session',
@@ -79,9 +112,23 @@ export function createChatSession(
     update({ ...initialState, draft, error });
   }
 
-  function settleAction(action: ChatAction, status: ChatActionStatus, onTaskChanged?: () => void) {
-    update({ action: { ...action, status }, operation: null, confirmationUncertain: false });
-    if (status === 'EXECUTED') onTaskChanged?.();
+  function settleAction(
+    action: ChatAction,
+    status: ChatActionStatus,
+    onTaskChanged?: () => void,
+    onNoteChanged?: () => void,
+    resultId?: string,
+  ) {
+    update({
+      action: { ...action, status },
+      executedNoteId: status === 'EXECUTED' && action.kind === 'CREATE_NOTE' ? (resultId ?? null) : null,
+      operation: null,
+      confirmationUncertain: false,
+    });
+    if (status === 'EXECUTED') {
+      if (action.kind === 'CREATE_NOTE') onNoteChanged?.();
+      else onTaskChanged?.();
+    }
   }
 
   function expireAction(actionId: string) {
@@ -108,6 +155,7 @@ export function createChatSession(
           { role: 'assistant', content: reply.reply, kind: reply.kind, sources: reply.sources },
         ],
         action: reply.action ?? state.action,
+        executedNoteId: actionChanged ? null : state.executedNoteId,
         confirmationUncertain: !actionChanged && state.confirmationUncertain,
         operation: null,
         canRetry: false,
@@ -136,21 +184,68 @@ export function createChatSession(
     setDraft(draft: string) {
       if (!state.operation && state.error?.kind !== 'session') update({ draft });
     },
+    addFiles(files: File[]) {
+      if (state.operation || state.error?.kind === 'session' || files.length === 0) return;
+      const merged = [...state.draftFiles];
+      for (const file of files) {
+        if (!isAllowedFile(file)) {
+          update({ error: { kind: 'request', message: `Định dạng tệp "${file.name}" không được hỗ trợ. Chỉ nhận PNG, JPEG, WEBP, PDF, TXT, MD, CSV, JSON.` }, canRetry: false });
+          return;
+        }
+        if (file.size <= 0) {
+          update({ error: { kind: 'request', message: `Tệp "${file.name}" bị rỗng.` }, canRetry: false });
+          return;
+        }
+        merged.push(file);
+      }
+      if (merged.length > CHAT_MAX_ATTACHMENTS) {
+        update({ error: { kind: 'request', message: `Chỉ được đính kèm tối đa ${CHAT_MAX_ATTACHMENTS} tệp mỗi lượt.` }, canRetry: false });
+        return;
+      }
+      const totalBytes = merged.reduce((sum, f) => sum + f.size, 0);
+      if (totalBytes > CHAT_MAX_ATTACHMENTS_BYTES) {
+        update({ error: { kind: 'request', message: 'Tổng dung lượng tệp đính kèm tối đa 3 MB.' }, canRetry: false });
+        return;
+      }
+      update({ draftFiles: merged, error: null, canRetry: false });
+    },
+    removeFile(index: number) {
+      if (state.operation || state.error?.kind === 'session') return;
+      update({ draftFiles: state.draftFiles.filter((_, idx) => idx !== index), error: null, canRetry: false });
+    },
     reset() {
       if (state.operation === 'confirming' || state.operation === 'canceling' || state.error?.kind === 'session') return;
       reset();
     },
     expireAction,
     async sendMessage() {
-      const message = state.draft.trim();
-      if (state.operation || state.error?.kind === 'session' || !message || message.length > CHAT_MESSAGE_MAX_LENGTH) return;
+      const trimmed = state.draft.trim();
+      const files = state.draftFiles;
+      if (
+        state.operation ||
+        state.error?.kind === 'session' ||
+        trimmed.length > CHAT_MESSAGE_MAX_LENGTH ||
+        (!trimmed && files.length === 0)
+      ) {
+        return;
+      }
 
+      const message = trimmed || 'Phân tích tệp đính kèm này.';
       const initialGeneration = generation;
-      const input = { message, clientMessageId: newMessageId() };
+      const input: ChatMessageInput = files.length > 0
+        ? { message, clientMessageId: newMessageId(), files }
+        : { message, clientMessageId: newMessageId() };
       retryMessage = input;
+      const userEntry: ChatMessage = {
+        role: 'user',
+        content: input.message,
+        clientMessageId: input.clientMessageId,
+        ...(files.length > 0 ? { attachments: files.map(fileToMeta) } : {}),
+      };
       update({
-        messages: [...state.messages, { role: 'user', content: input.message, clientMessageId: input.clientMessageId }],
+        messages: [...state.messages, userEntry],
         draft: '',
+        draftFiles: [],
         operation: 'sending',
         error: null,
         canRetry: false,
@@ -165,7 +260,12 @@ export function createChatSession(
       update({ operation: 'sending', error: null, canRetry: false });
       await dispatchSend(input, initialGeneration);
     },
-    async resolveAction(decision: 'confirm' | 'cancel', actionId: string, onTaskChanged?: () => void) {
+    async resolveAction(
+      decision: 'confirm' | 'cancel',
+      actionId: string,
+      onTaskChanged?: () => void,
+      onNoteChanged?: () => void,
+    ) {
       const { action } = state;
       if (state.operation || action?.id !== actionId || action.status !== 'PENDING') return;
 
@@ -175,9 +275,13 @@ export function createChatSession(
       const operation = decision === 'confirm' ? 'confirming' : 'canceling';
       update({ operation, error: null });
       let status: ChatActionStatus;
+      let resultId: string | undefined;
       try {
         const response = await (decision === 'confirm' ? api.confirmAction(actionId) : api.cancelAction(actionId));
         status = response.status;
+        resultId = response.result && typeof response.result === 'object' && 'id' in response.result
+          ? String(response.result.id)
+          : undefined;
       } catch (error) {
         if (isSessionFailure(error)) {
           reset('', sessionIssue);
@@ -186,7 +290,7 @@ export function createChatSession(
         } else if (error instanceof ApiError && error.code === 'ACTION_CANCELLED') {
           settleAction(action, 'CANCELLED');
         } else if (error instanceof ApiError && error.code === 'ACTION_EXECUTED') {
-          settleAction(action, 'EXECUTED', onTaskChanged);
+          settleAction(action, 'EXECUTED', onTaskChanged, onNoteChanged);
         } else if (error instanceof ApiError && error.code === 'ACTION_STALE') {
           settleAction(action, 'STALE');
         } else {
@@ -199,7 +303,7 @@ export function createChatSession(
         }
         return;
       }
-      settleAction(action, status, onTaskChanged);
+      settleAction(action, status, onTaskChanged, onNoteChanged, resultId);
     },
   };
 }

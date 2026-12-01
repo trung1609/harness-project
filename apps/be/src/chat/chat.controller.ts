@@ -1,6 +1,8 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req, UploadedFiles, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import { ServiceUnavailableAppException } from '../common/exceptions/domain-exceptions.js';
 import { AuthGuard,CsrfGuard,Roles,RolesGuard,type AuthenticatedRequest } from '../security/guards.js';
+import { MAX_CHAT_ATTACHMENTS, MAX_CHAT_ATTACHMENTS_TOTAL_BYTES, type UploadedChatFile } from './chat-attachments.js';
 import { ChatService } from './chat.service.js';
 import { onlyFields, validateObject } from './chat-validation.js';
 
@@ -25,8 +27,23 @@ export class ChatController {
   }
   @Post('conversations/:id/messages')
   @HttpCode(HttpStatus.OK)
-  message(@Req() req:AuthenticatedRequest,@Param('id') id:string,@Body() body:unknown) {
-    this.enabled();return this.chat.sendMessage(req.auth!.account.id,id,body);
+  @UseInterceptors(
+    FilesInterceptor('files', MAX_CHAT_ATTACHMENTS, {
+      limits: {
+        fileSize: MAX_CHAT_ATTACHMENTS_TOTAL_BYTES,
+        files: MAX_CHAT_ATTACHMENTS,
+        fields: 6,
+        fieldSize: 16 * 1024,
+      },
+    }),
+  )
+  message(
+    @Req() req:AuthenticatedRequest,
+    @Param('id') id:string,
+    @Body() body:unknown,
+    @UploadedFiles() files?:UploadedChatFile[],
+  ) {
+    this.enabled();return this.chat.sendMessage(req.auth!.account.id,id,body,files);
   }
   @Post('actions/:id/confirm')
   @HttpCode(HttpStatus.OK)

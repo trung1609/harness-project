@@ -401,3 +401,32 @@ test('lazy retention removes proposals older than seven days', async (t) => {
   const stored = await pool.query('SELECT id FROM chat_actions WHERE id = $1', [proposal.id]);
   assert.deepEqual(stored.rows, []);
 });
+
+test('a note creation proposal previews without writing and confirms idempotently', async (t) => {
+  const owner = await createOwner(t);
+  const conversation = randomUUID();
+  const proposal = await actions.propose(owner, conversation, 'CREATE_NOTE', {
+    title: 'Tóm tắt ảnh hóa đơn',
+    body: '<p>Tổng tiền: 250.000đ</p>',
+    startsAt: '2026-12-01T00:00:00.000Z',
+  });
+  assert.equal(proposal.kind, 'CREATE_NOTE');
+  assert.equal(proposal.status, 'PENDING');
+  assert.equal(proposal.before, null);
+  assert.equal(proposal.after.title, 'Tóm tắt ảnh hóa đơn');
+
+  const beforeNotes = await pool.query('SELECT COUNT(*)::int AS count FROM notes WHERE owner_id = $1', [owner]);
+  assert.equal(beforeNotes.rows[0].count, 0);
+
+  const [first, second] = await Promise.all([
+    actions.confirm(owner, proposal.id),
+    actions.confirm(owner, proposal.id),
+  ]);
+  assert.equal(first.status, 'EXECUTED');
+  assert.deepEqual(second, first);
+
+  const afterNotes = await pool.query('SELECT id, title, body FROM notes WHERE owner_id = $1', [owner]);
+  assert.equal(afterNotes.rows.length, 1);
+  assert.equal(afterNotes.rows[0].title, 'Tóm tắt ảnh hóa đơn');
+  assert.equal(afterNotes.rows[0].body, '<p>Tổng tiền: 250.000đ</p>');
+});

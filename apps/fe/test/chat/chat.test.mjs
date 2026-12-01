@@ -258,6 +258,7 @@ test('an update preview shows changes measured in seconds and specifies recurrin
   const uiTokens = await loadModule('features/workspace/ui-tokens.ts');
   const { ChatActionCard } = await loadModule('features/chat/ChatActionCard.tsx', {
     'lucide-react': icons,
+    'next/link': { __esModule: true, default: ({ href, children }) => createElement('a', { href }, children) },
     'react/jsx-runtime': jsxRuntime,
     '../tasks/workspace-helpers': workspaceHelpers,
     '../workspace/ui-tokens': uiTokens,
@@ -295,6 +296,7 @@ test('ChatPanel renders a fixed bottom-right floating chat bubble instead of an 
   const uiTokens = await loadModule('features/workspace/ui-tokens.ts');
   const actionCardModule = await loadModule('features/chat/ChatActionCard.tsx', {
     'lucide-react': icons,
+    'next/link': { default: () => null },
     'react/jsx-runtime': jsxRuntime,
     '../tasks/workspace-helpers': workspaceHelpers,
     '../workspace/ui-tokens': uiTokens,
@@ -325,6 +327,7 @@ test('clampDragOffset keeps dragged chat bubble and widget inside the viewport',
   const uiTokens = await loadModule('features/workspace/ui-tokens.ts');
   const actionCardModule = await loadModule('features/chat/ChatActionCard.tsx', {
     'lucide-react': icons,
+    'next/link': { default: () => null },
     'react/jsx-runtime': jsxRuntime,
     '../tasks/workspace-helpers': workspaceHelpers,
     '../workspace/ui-tokens': uiTokens,
@@ -348,4 +351,71 @@ test('clampDragOffset keeps dragged chat bubble and widget inside the viewport',
   const markup = renderToStaticMarkup(createElement(ChatPanel, { onTaskChanged: () => {} }));
   assert.match(markup, /cursor-grab/u);
   assert.match(markup, /touch-none/u);
+});
+
+test('sendMessage with files uses FormData and CREATE_NOTE triggers onNoteChanged & preview card', async () => {
+  const requests = [];
+  let noteChanges = 0;
+  let taskChanges = 0;
+  const noteProposal = {
+    id: 'action-note-1',
+    kind: 'CREATE_NOTE',
+    status: 'PENDING',
+    before: null,
+    after: {
+      title: 'Tóm tắt ảnh hóa đơn',
+      body: '<p>Tổng tiền: 250.000đ</p><p>Ngày: 01/12/2026</p>',
+      startsAt: '2026-12-01T00:00:00.000Z',
+    },
+    expiresAt: '2099-01-01T00:00:00Z',
+  };
+  const { api, session } = await setup(async (url, init) => {
+    requests.push([url, init.headers, init.body]);
+    if (url.endsWith('/conversations')) return json(201, { id: 'chat-1' });
+    if (url.endsWith('/messages')) {
+      return json(200, { kind: 'ANSWER', reply: 'Đã phân tích ảnh.', sources: [], action: noteProposal });
+    }
+    if (url.endsWith('/confirm')) {
+      return json(200, { status: 'EXECUTED', result: { id: 'note-123', title: 'Tóm tắt ảnh hóa đơn' } });
+    }
+    assert.fail(`Unexpected ${url}`);
+  });
+
+  const file = new globalThis.File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'invoice.png', { type: 'image/png' });
+  await api.sendMessage('chat-1', { message: 'Lưu ghi chú', clientMessageId: 'msg-f1', files: [file] });
+  assert.equal(requests[0][1]['Content-Type'], undefined);
+  assert.ok(requests[0][2] instanceof globalThis.FormData);
+  assert.equal(requests[0][2].getAll('files').length, 1);
+
+  session.addFiles([file]);
+  session.setDraft('Phân tích hóa đơn');
+  await session.sendMessage();
+  assert.equal(session.getSnapshot().draftFiles.length, 0);
+  assert.equal(session.getSnapshot().messages[0].attachments?.[0]?.name, 'invoice.png');
+
+  await session.resolveAction('confirm', noteProposal.id, () => { taskChanges += 1; }, () => { noteChanges += 1; });
+  assert.equal(taskChanges, 0);
+  assert.equal(noteChanges, 1);
+  assert.equal(session.getSnapshot().executedNoteId, 'note-123');
+
+  const workspaceHelpers = await loadModule('features/tasks/workspace-helpers.ts');
+  const uiTokens = await loadModule('features/workspace/ui-tokens.ts');
+  const { ChatActionCard } = await loadModule('features/chat/ChatActionCard.tsx', {
+    'lucide-react': icons,
+    'next/link': { __esModule: true, default: ({ href, children }) => createElement('a', { href }, children) },
+    'react/jsx-runtime': jsxRuntime,
+    '../tasks/workspace-helpers': workspaceHelpers,
+    '../workspace/ui-tokens': uiTokens,
+  });
+  const markup = renderToStaticMarkup(createElement(ChatActionCard, {
+    action: { ...noteProposal, status: 'EXECUTED' },
+    executedNoteId: 'note-123',
+    busy: false,
+    confirmationUncertain: false,
+    onDecision: () => {},
+  }));
+  assert.match(markup, /Đề xuất tạo ghi chú/u);
+  assert.match(markup, /Tóm tắt ảnh hóa đơn/u);
+  assert.match(markup, /Tổng tiền: 250\.000đ/u);
+  assert.match(markup, /href="\/notes\/note-123"/u);
 });
