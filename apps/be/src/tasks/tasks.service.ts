@@ -242,6 +242,13 @@ export class TasksService {
     }
   }
 
+  async permanentlyDeleteAllArchivedTasks(
+    ownerId: string,
+  ): Promise<{ deletedCount: number }> {
+    const deletedCount = await this.tasks.permanentlyDeleteAllArchivedOwned(ownerId);
+    return { deletedCount };
+  }
+
   async purgeExpiredTasks(now: Date = new Date()): Promise<number> {
     const cutoff = new Date(now.getTime() - ARCHIVE_RETENTION_MS);
     return this.tasks.purgeExpiredArchived(cutoff);

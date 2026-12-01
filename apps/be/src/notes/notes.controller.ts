@@ -133,6 +133,14 @@ export class NotesController {
     }
   }
 
+  @Delete('archived/permanent')
+  @HttpCode(HttpStatus.OK)
+  async permanentlyDeleteAllArchived(@Req() req: AuthenticatedRequest) {
+    return this.notesService.permanentlyDeleteAllArchivedNotes(
+      req.auth!.account.id,
+    );
+  }
+
   @Get(':noteId/tasks')
   async listLinkedTasks(
     @Req() req: AuthenticatedRequest,

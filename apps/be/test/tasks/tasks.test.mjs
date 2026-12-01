@@ -403,6 +403,28 @@ test('AC-01, AC-02, AC-04, AC-10, AC-11, AC-16, AC-18: tasks status, Vietnam mid
       new Date('2026-11-28T12:00:00+07:00'),
     );
     assert.equal(summaryAfterStart.totalFocusMinutes, 28);
+
+    // Bulk permanently delete archived tasks only affects owned archived tasks
+    const taskArchA = await service.createTask(ownerA, {
+      title: 'Archived Task A',
+      scheduledDate: '2026-11-28',
+      startTime: '11:00',
+      endTime: '12:00',
+    });
+    const taskArchB = await service.createTask(ownerB, {
+      title: 'Archived Task B',
+      scheduledDate: '2026-11-28',
+      startTime: '11:00',
+      endTime: '12:00',
+    });
+    await service.deleteTask(ownerA, taskArchA.id);
+    await service.deleteTask(ownerB, taskArchB.id);
+
+    const purgeTasksRes = await service.permanentlyDeleteAllArchivedTasks(ownerA);
+    assert.equal(purgeTasksRes.deletedCount, 1);
+    assert.equal((await service.listArchivedTasks(ownerA)).totalItems, 0);
+    assert.equal((await service.listArchivedTasks(ownerB)).totalItems, 1);
+    assert.ok((await service.listTasks(ownerA)).totalItems >= 1);
   } finally {
     await pool.end();
   }

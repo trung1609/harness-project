@@ -174,6 +174,26 @@ test('AC-04, AC-06, AC-07, AC-16, AC-18: owned notes CRUD, isolation, and pagina
     );
     assert.equal(restoredRev.title, 'Beta Summary');
     assert.equal(restoredRev.body, 'Sprint retrospective');
+
+    // Bulk permanently delete archived notes only affects owned archived notes
+    const archivedNoteA = await taggedNotesService.createNote(ownerA, {
+      title: 'Archived A',
+      body: 'Old',
+      startsAt: new Date('2026-11-26T11:00:00+07:00'),
+    });
+    const archivedNoteB = await taggedNotesService.createNote(ownerB, {
+      title: 'Archived B',
+      body: 'Other owner',
+      startsAt: new Date('2026-11-26T11:00:00+07:00'),
+    });
+    await taggedNotesService.deleteNote(ownerA, archivedNoteA.id);
+    await taggedNotesService.deleteNote(ownerB, archivedNoteB.id);
+
+    const purgeNotesRes = await taggedNotesService.permanentlyDeleteAllArchivedNotes(ownerA);
+    assert.equal(purgeNotesRes.deletedCount, 1);
+    assert.equal((await taggedNotesService.listArchivedNotes(ownerA)).totalItems, 0);
+    assert.equal((await taggedNotesService.listArchivedNotes(ownerB)).totalItems, 1);
+    assert.ok((await taggedNotesService.listNotes(ownerA, 1, 10)).totalItems >= 1);
   } finally {
     await pool.end();
   }
