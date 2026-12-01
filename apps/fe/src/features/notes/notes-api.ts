@@ -31,6 +31,57 @@ export interface PaginatedResponse<T> {
   totalItems: number;
 }
 
+export interface NoteShareStatus {
+  active: boolean;
+  shareId?: string;
+  expiresAt?: string | null;
+  viewCount?: number;
+  createdAt?: string;
+}
+
+export interface CreatedNoteShare {
+  shareId: string;
+  token: string;
+  sharePath: string;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface PublicSharedNote {
+  title: string;
+  bodyHtml: string;
+  startsAt: string;
+  updatedAt: string;
+  tags: Array<{ name: string; color: string }>;
+}
+
+export interface RelatedNoteItem {
+  id: string;
+  title: string;
+  updatedAt: string;
+  similarity: number;
+  reason: 'semantic' | 'shared_tag';
+}
+
+export interface KnowledgeGraphNode {
+  id: string;
+  kind: 'note' | 'task' | 'tag';
+  label: string;
+  meta?: string;
+}
+
+export interface KnowledgeGraphEdge {
+  source: string;
+  target: string;
+  kind: 'task_note' | 'tag' | 'semantic';
+  weight: number;
+}
+
+export interface SemanticNoteItem extends NoteItem {
+  score: number;
+  matchType: 'hybrid' | 'keyword' | 'semantic';
+}
+
 export interface ListNotesFilters {
   q?: string;
   tagId?: string;
@@ -126,6 +177,58 @@ export function createNotesApiClient(
       return apiFetch<NoteItem>(
         `/notes/${encodeURIComponent(noteId)}/revisions/${encodeURIComponent(revisionId)}/restore`,
         { ...baseOptions, method: 'POST' },
+      );
+    },
+    getShareStatus(noteId: string) {
+      return apiFetch<NoteShareStatus>(
+        `/notes/${encodeURIComponent(noteId)}/share`,
+        { ...baseOptions, method: 'GET' },
+      );
+    },
+    createShare(noteId: string, expiresInDays?: number | null) {
+      return apiFetch<CreatedNoteShare>(
+        `/notes/${encodeURIComponent(noteId)}/share`,
+        {
+          ...baseOptions,
+          method: 'POST',
+          body: expiresInDays !== undefined ? { expiresInDays } : {},
+        },
+      );
+    },
+    revokeShare(noteId: string) {
+      return apiFetch<{ revoked: boolean }>(
+        `/notes/${encodeURIComponent(noteId)}/share`,
+        { ...baseOptions, method: 'DELETE' },
+      );
+    },
+    getPublicNote(token: string) {
+      return apiFetch<PublicSharedNote>(
+        `/public/notes/${encodeURIComponent(token)}`,
+        { ...baseOptions, method: 'GET', skipRefreshOn401: true },
+      );
+    },
+    semanticSearchNotes(q: string, limit = 10) {
+      return apiFetch<{ items: SemanticNoteItem[]; semanticEnabled: boolean }>(
+        `/notes/semantic-search?q=${encodeURIComponent(q)}&limit=${limit}`,
+        { ...baseOptions, method: 'GET' },
+      );
+    },
+    reindexEmbeddings() {
+      return apiFetch<{ indexed: number; totalChecked: number }>(
+        '/notes/reindex-embeddings',
+        { ...baseOptions, method: 'POST', body: {} },
+      );
+    },
+    getRelatedNotes(noteId: string) {
+      return apiFetch<{ items: RelatedNoteItem[] }>(
+        `/notes/${encodeURIComponent(noteId)}/related`,
+        { ...baseOptions, method: 'GET' },
+      );
+    },
+    getKnowledgeGraph() {
+      return apiFetch<{ nodes: KnowledgeGraphNode[]; edges: KnowledgeGraphEdge[] }>(
+        '/knowledge-graph',
+        { ...baseOptions, method: 'GET' },
       );
     },
   };

@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   Patch,
   Post,
@@ -25,6 +26,7 @@ import {
   RolesGuard,
   type AuthenticatedRequest,
 } from '../security/guards.js';
+import { EmbeddingsService } from './embeddings.service.js';
 import { NotesService, ResourceNotFoundError } from './notes.service.js';
 
 interface CreateNoteBody {
@@ -60,7 +62,10 @@ function parseDateInput(value: unknown, fieldName: string): Date {
 @UseGuards(AuthGuard, CsrfGuard, RolesGuard)
 @Roles('USER', 'ADMIN')
 export class NotesController {
-  constructor(private readonly notesService: NotesService) {}
+  constructor(
+    private readonly notesService: NotesService,
+    @Optional() private readonly embeddingsService?: EmbeddingsService,
+  ) {}
 
   @Get()
   async list(
@@ -111,6 +116,44 @@ export class NotesController {
       body: noteBody,
       startsAt,
     });
+  }
+
+  @Get('semantic-search')
+  async semanticSearch(
+    @Req() req: AuthenticatedRequest,
+    @Query('q') q?: string,
+    @Query('limit') limitRaw?: string,
+  ) {
+    if (!q || !q.trim()) {
+      return { items: [], semanticEnabled: false };
+    }
+    let limit = 10;
+    if (limitRaw !== undefined) {
+      const parsed = Number(limitRaw);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 30) {
+        throw new ValidationAppException('limit must be an integer between 1 and 30');
+      }
+      limit = parsed;
+    }
+    if (!this.embeddingsService) {
+      const fallback = await this.notesService.listNotes(req.auth!.account.id, 1, limit, {
+        q: q.trim(),
+      });
+      return {
+        items: fallback.items.map((n) => ({ ...n, score: 1, matchType: 'keyword' as const })),
+        semanticEnabled: false,
+      };
+    }
+    return this.embeddingsService.hybridSearch(req.auth!.account.id, q.trim(), limit);
+  }
+
+  @Post('reindex-embeddings')
+  @HttpCode(HttpStatus.OK)
+  async reindexEmbeddings(@Req() req: AuthenticatedRequest) {
+    if (!this.embeddingsService) {
+      return { indexed: 0, totalChecked: 0 };
+    }
+    return this.embeddingsService.reindexOwnerNotes(req.auth!.account.id);
   }
 
   @Get('archived')
@@ -164,6 +207,22 @@ export class NotesController {
       }
       throw error;
     }
+  }
+
+  @Get(':noteId/related')
+  async listRelated(
+    @Req() req: AuthenticatedRequest,
+    @Param('noteId') noteId: string,
+  ) {
+    if (!UUID_REGEX.test(noteId)) {
+      throw new ValidationAppException('noteId must be a valid UUID');
+    }
+    if (!this.embeddingsService) {
+      return { items: [] };
+    }
+    return {
+      items: await this.embeddingsService.findRelatedNotes(req.auth!.account.id, noteId, 5),
+    };
   }
 
   @Get(':noteId')

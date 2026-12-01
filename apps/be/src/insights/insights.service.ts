@@ -24,6 +24,43 @@ export interface DailyInsightPoint {
   focusSeconds: number;
 }
 
+export type AmbientSoundMode = 'off' | 'white_noise' | 'light_rain';
+
+export interface FocusPreferences {
+  dailyFocusGoalMinutes: number;
+  ambientSound: AmbientSoundMode;
+  ambientVolume: number;
+  playDuringBreak: boolean;
+}
+
+export interface HabitSeriesSummary {
+  seriesId: string;
+  title: string;
+  recurrenceType: string;
+  scheduledCount: number;
+  doneCount: number;
+  completionRate: number;
+  currentStreak: number;
+  bestStreak: number;
+}
+
+export interface HabitHeatmapPoint {
+  date: string;
+  scheduledCount: number;
+  doneCount: number;
+  focusMinutes: number;
+}
+
+export interface HabitStatsResponse {
+  days: number;
+  startDate: string;
+  endDate: string;
+  overallStreakDays: number;
+  bestOverallStreakDays: number;
+  seriesHabits: HabitSeriesSummary[];
+  heatmap: HabitHeatmapPoint[];
+}
+
 export interface InsightsSummary {
   range: 'week' | 'month';
   startDate: string;
@@ -394,6 +431,240 @@ export class InsightsService {
       subtasksTotal: Number(subtasksRes.rows[0]?.total_subtasks ?? 0),
       streakDays,
       dailyStats: Array.from(dailyMap.values()),
+    };
+  }
+
+  /**
+   * Returns 90-day (or N-day) habit heatmap and recurring task-series streaks in Asia/Ho_Chi_Minh.
+   */
+  async getHabitStats(
+    ownerId: string,
+    days = 90,
+    now: Date = new Date(),
+  ): Promise<HabitStatsResponse> {
+    const safeDays = Math.max(7, Math.min(180, Math.round(days)));
+    const endDate = toVietnamDateString(now);
+    const startDate = addDays(endDate, -(safeDays - 1));
+
+    const [tasksRes, focusRes] = await Promise.all([
+      this.pool.query<{
+        series_id: string | null;
+        recurrence_type: string | null;
+        title: string;
+        scheduled_date: string;
+        progress: TaskProgress;
+      }>(
+        `SELECT t.series_id,
+                ts.recurrence_type,
+                t.title,
+                TO_CHAR(t.scheduled_date, 'YYYY-MM-DD') AS scheduled_date,
+                t.progress
+         FROM tasks t
+         LEFT JOIN task_series ts ON ts.owner_id = t.owner_id AND ts.id = t.series_id
+         WHERE t.owner_id = $1
+           AND t.deleted_at IS NULL
+           AND t.scheduled_date BETWEEN $2::date AND $3::date
+         ORDER BY t.scheduled_date ASC`,
+        [ownerId, startDate, endDate],
+      ),
+      this.pool.query<{
+        focus_date: string;
+        minutes: string;
+      }>(
+        `SELECT TO_CHAR((started_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS focus_date,
+                ROUND(COALESCE(SUM(duration_seconds), 0) / 60.0)::text AS minutes
+         FROM task_focus_sessions
+         WHERE owner_id = $1
+           AND (started_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN $2::date AND $3::date
+         GROUP BY 1`,
+        [ownerId, startDate, endDate],
+      ),
+    ]);
+
+    const heatmapMap = new Map<string, HabitHeatmapPoint>();
+    for (let i = 0; i < safeDays; i += 1) {
+      const d = addDays(startDate, i);
+      heatmapMap.set(d, { date: d, scheduledCount: 0, doneCount: 0, focusMinutes: 0 });
+    }
+
+    const seriesGroups = new Map<
+      string,
+      {
+        title: string;
+        recurrenceType: string;
+        occurrences: Array<{ date: string; done: boolean }>;
+      }
+    >();
+
+    for (const row of tasksRes.rows) {
+      const pt = heatmapMap.get(row.scheduled_date);
+      if (pt) {
+        pt.scheduledCount += 1;
+        if (row.progress === 'DONE') pt.doneCount += 1;
+      }
+      if (row.series_id) {
+        let group = seriesGroups.get(row.series_id);
+        if (!group) {
+          group = {
+            title: row.title,
+            recurrenceType: row.recurrence_type ?? 'WEEKLY',
+            occurrences: [],
+          };
+          seriesGroups.set(row.series_id, group);
+        }
+        group.occurrences.push({
+          date: row.scheduled_date,
+          done: row.progress === 'DONE',
+        });
+      }
+    }
+
+    for (const row of focusRes.rows) {
+      const pt = heatmapMap.get(row.focus_date);
+      if (pt) {
+        pt.focusMinutes = Number(row.minutes);
+      }
+    }
+
+    const heatmap = Array.from(heatmapMap.values());
+    let overallStreakDays = 0;
+    let bestOverallStreakDays = 0;
+    let running = 0;
+    for (const pt of heatmap) {
+      const active = pt.doneCount > 0 || pt.focusMinutes > 0;
+      if (active) {
+        running += 1;
+        if (running > bestOverallStreakDays) bestOverallStreakDays = running;
+      } else {
+        running = 0;
+      }
+    }
+    for (let i = heatmap.length - 1; i >= 0; i -= 1) {
+      const pt = heatmap[i];
+      const active = pt.doneCount > 0 || pt.focusMinutes > 0;
+      if (active) {
+        overallStreakDays += 1;
+      } else if (i === heatmap.length - 1) {
+        // Allow today not finished yet when checking trailing streak from yesterday.
+        continue;
+      } else {
+        break;
+      }
+    }
+
+    const seriesHabits: HabitSeriesSummary[] = [];
+    for (const [seriesId, group] of seriesGroups.entries()) {
+      const scheduledCount = group.occurrences.length;
+      const doneCount = group.occurrences.filter((o) => o.done).length;
+      let bestStreak = 0;
+      let cur = 0;
+      for (const occ of group.occurrences) {
+        if (occ.done) {
+          cur += 1;
+          if (cur > bestStreak) bestStreak = cur;
+        } else {
+          cur = 0;
+        }
+      }
+      let currentStreak = 0;
+      const pastOrToday = group.occurrences.filter((o) => o.date <= endDate);
+      for (let i = pastOrToday.length - 1; i >= 0; i -= 1) {
+        if (pastOrToday[i].done) {
+          currentStreak += 1;
+        } else if (i === pastOrToday.length - 1 && pastOrToday[i].date === endDate) {
+          continue;
+        } else {
+          break;
+        }
+      }
+      seriesHabits.push({
+        seriesId,
+        title: group.title,
+        recurrenceType: group.recurrenceType,
+        scheduledCount,
+        doneCount,
+        completionRate:
+          scheduledCount > 0 ? Math.round((doneCount / scheduledCount) * 100) : 0,
+        currentStreak,
+        bestStreak,
+      });
+    }
+    seriesHabits.sort((a, b) => b.currentStreak - a.currentStreak || b.doneCount - a.doneCount);
+
+    return {
+      days: safeDays,
+      startDate,
+      endDate,
+      overallStreakDays,
+      bestOverallStreakDays,
+      seriesHabits,
+      heatmap,
+    };
+  }
+
+  async getFocusPreferences(ownerId: string): Promise<FocusPreferences> {
+    const res = await this.pool.query<{
+      daily_focus_goal_minutes: number;
+      ambient_sound: AmbientSoundMode;
+      ambient_volume: number;
+      play_during_break: boolean;
+    }>(
+      `SELECT daily_focus_goal_minutes, ambient_sound, ambient_volume, play_during_break
+       FROM user_focus_preferences
+       WHERE owner_id = $1`,
+      [ownerId],
+    );
+    const row = res.rows[0];
+    if (!row) {
+      return {
+        dailyFocusGoalMinutes: 120,
+        ambientSound: 'off',
+        ambientVolume: 35,
+        playDuringBreak: false,
+      };
+    }
+    return {
+      dailyFocusGoalMinutes: row.daily_focus_goal_minutes,
+      ambientSound: row.ambient_sound,
+      ambientVolume: row.ambient_volume,
+      playDuringBreak: row.play_during_break,
+    };
+  }
+
+  async updateFocusPreferences(
+    ownerId: string,
+    input: FocusPreferences,
+  ): Promise<FocusPreferences> {
+    const res = await this.pool.query<{
+      daily_focus_goal_minutes: number;
+      ambient_sound: AmbientSoundMode;
+      ambient_volume: number;
+      play_during_break: boolean;
+    }>(
+      `INSERT INTO user_focus_preferences
+         (owner_id, daily_focus_goal_minutes, ambient_sound, ambient_volume, play_during_break, updated_at)
+       VALUES ($1, $2, $3, $4, $5, NOW())
+       ON CONFLICT (owner_id) DO UPDATE SET
+         daily_focus_goal_minutes = EXCLUDED.daily_focus_goal_minutes,
+         ambient_sound = EXCLUDED.ambient_sound,
+         ambient_volume = EXCLUDED.ambient_volume,
+         play_during_break = EXCLUDED.play_during_break,
+         updated_at = NOW()
+       RETURNING daily_focus_goal_minutes, ambient_sound, ambient_volume, play_during_break`,
+      [
+        ownerId,
+        input.dailyFocusGoalMinutes,
+        input.ambientSound,
+        input.ambientVolume,
+        input.playDuringBreak,
+      ],
+    );
+    const row = res.rows[0];
+    return {
+      dailyFocusGoalMinutes: row.daily_focus_goal_minutes,
+      ambientSound: row.ambient_sound,
+      ambientVolume: row.ambient_volume,
+      playDuringBreak: row.play_during_break,
     };
   }
 }

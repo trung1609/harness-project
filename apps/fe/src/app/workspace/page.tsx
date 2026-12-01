@@ -26,6 +26,7 @@ import {
   List,
   LogOut,
   Moon,
+  Network,
   Pencil,
   Pin,
   PlayCircle,
@@ -47,14 +48,22 @@ import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } fr
 import { ChangePasswordCard } from '../../features/auth/ChangePasswordCard';
 import { createAuthApiClient } from '../../features/auth/auth-api';
 import { createAuthWorkflow } from '../../features/auth/auth-state';
-import { ChatPanel } from '../../features/chat/ChatPanel';
+import { ChatPanel, type ChatPanelHandle } from '../../features/chat/ChatPanel';
 import {
   createInsightsApiClient,
+  type FocusPreferencesDto,
+  type HabitStatsResponse,
   type InsightsSummary,
 } from '../../features/insights/insights-api';
+import {
+  toServerAmbientSound,
+  type AmbientAudioPrefs,
+} from '../../features/workspace/ambient-audio';
 import { NOTE_TEMPLATES } from '../../features/notes/note-templates';
 import {
   createNotesApiClient,
+  type KnowledgeGraphEdge,
+  type KnowledgeGraphNode,
   type NoteItem,
 } from '../../features/notes/notes-api';
 import { TagBadge, TAG_COLOR_CLASSES } from '../../features/tags/TagBadge';
@@ -64,6 +73,7 @@ import {
   type TagColor,
   type TagItem,
 } from '../../features/tags/tags-api';
+import type { ParsedQuickTask } from '../../features/tasks/natural-language-parser';
 import {
   createTasksApiClient,
   type RecurrenceType,
@@ -84,18 +94,22 @@ import {
   todayVietnamDate,
 } from '../../features/tasks/workspace-helpers';
 import { useTheme } from '../../features/ui/ThemeProvider';
-import { useToast } from '../../features/ui/ToastProvider';
+import { useToast, useToastDnd } from '../../features/ui/ToastProvider';
 import { CommandPalette } from '../../features/workspace/CommandPalette';
 import {
   FocusTimerWidget,
   type FocusTimerStatus,
 } from '../../features/workspace/FocusTimerWidget';
 import { InsightsTab } from '../../features/workspace/InsightsTab';
+import { KnowledgeGraphView } from '../../features/workspace/KnowledgeGraphView';
 import { MobileBottomNav } from '../../features/workspace/MobileBottomNav';
 import { NotificationPrefsModal } from '../../features/workspace/NotificationPrefsModal';
 import { PaginationControls } from '../../features/workspace/PaginationControls';
 import { TaskDetailDrawer } from '../../features/workspace/TaskDetailDrawer';
-import { TimeBlockingGrid } from '../../features/workspace/TimeBlockingGrid';
+import {
+  TimeBlockingGrid,
+  type GhostScheduleProposal,
+} from '../../features/workspace/TimeBlockingGrid';
 import { TodayFocusTab } from '../../features/workspace/TodayFocusTab';
 import { WorkspaceSkeleton } from '../../features/workspace/WorkspaceSkeleton';
 import {
@@ -137,6 +151,11 @@ function WorkspaceContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const toast = useToast();
+  const {
+    suppressedCount: suppressedToastCount,
+    setDndActive: setToastDndActive,
+    clearSuppressedCount,
+  } = useToastDnd();
   const { theme, toggleTheme } = useTheme();
   const [sessionState, setSessionState] = useState<'checking' | 'ready' | 'revoked'>('checking');
   const queryTab = searchParams.get('tab');
@@ -213,7 +232,11 @@ function WorkspaceContent() {
   const [tagManagerInitialTagId, setTagManagerInitialTagId] = useState('');
   const [insightsRange, setInsightsRange] = useState<'week' | 'month'>('week');
   const [insightsData, setInsightsData] = useState<InsightsSummary | null>(null);
+  const [habitsData, setHabitsData] = useState<HabitStatsResponse | null>(null);
+  const [focusPrefs, setFocusPrefs] = useState<FocusPreferencesDto | null>(null);
   const [focusTimerOpen, setFocusTimerOpen] = useState(false);
+  const [deepFocusOpen, setDeepFocusOpen] = useState(false);
+  const [deepFocusDnd, setDeepFocusDnd] = useState(true);
   const [focusTaskId, setFocusTaskId] = useState('');
   const [focusTimerStatus, setFocusTimerStatus] = useState<FocusTimerStatus>({
     running: false,
@@ -225,9 +248,53 @@ function WorkspaceContent() {
   const handleOpenFocusTimer = useCallback(() => {
     setFocusTimerOpen(true);
   }, []);
+  const handleEnterDeepFocus = useCallback(() => {
+    setDeepFocusDnd(true);
+    setToastDndActive(true);
+    setDeepFocusOpen(true);
+    if (
+      typeof document !== 'undefined' &&
+      !document.fullscreenElement &&
+      typeof document.documentElement.requestFullscreen === 'function'
+    ) {
+      void document.documentElement.requestFullscreen().catch(() => {});
+    }
+  }, [setToastDndActive]);
+  const handleExitDeepFocus = useCallback(() => {
+    setDeepFocusOpen(false);
+    setToastDndActive(false);
+    clearSuppressedCount();
+    if (
+      typeof document !== 'undefined' &&
+      document.fullscreenElement &&
+      typeof document.exitFullscreen === 'function'
+    ) {
+      void document.exitFullscreen().catch(() => {});
+    }
+  }, [clearSuppressedCount, setToastDndActive]);
+
+  useEffect(() => {
+    const activeDnd = deepFocusOpen && deepFocusDnd;
+    setToastDndActive(activeDnd);
+    return () => {
+      if (activeDnd) {
+        setToastDndActive(false);
+      }
+    };
+  }, [deepFocusDnd, deepFocusOpen, setToastDndActive]);
   const [notifPrefsOpen, setNotifPrefsOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
+  const chatPanelRef = useRef<ChatPanelHandle | null>(null);
+  const [ghostProposals, setGhostProposals] = useState<GhostScheduleProposal[]>([]);
+  const [semanticNoteSearch, setSemanticNoteSearch] = useState(false);
+  const [semanticAvailable, setSemanticAvailable] = useState<boolean | null>(null);
+  const [graphOpen, setGraphOpen] = useState(false);
+  const [graphLoading, setGraphLoading] = useState(false);
+  const [graphData, setGraphData] = useState<{
+    nodes: KnowledgeGraphNode[];
+    edges: KnowledgeGraphEdge[];
+  }>({ nodes: [], edges: [] });
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -301,7 +368,14 @@ function WorkspaceContent() {
   );
 
   const loadNotes = useCallback(
-    async (page: number, pageSize: PageSize, q = '', tagId = '') => {
+    async (page: number, pageSize: PageSize, q = '', tagId = '', semantic = false) => {
+      if (semantic && q.trim() && !tagId) {
+        const res = await notesApi.semanticSearchNotes(q.trim(), pageSize);
+        setSemanticAvailable(res.semanticEnabled);
+        setNotesList({ items: res.items, totalItems: res.items.length });
+        return;
+      }
+      setSemanticAvailable(null);
       const data = await notesApi.listNotes(page, pageSize, {
         q: q.trim() || undefined,
         tagId: tagId || undefined,
@@ -310,6 +384,18 @@ function WorkspaceContent() {
     },
     [],
   );
+
+  const loadKnowledgeGraph = useCallback(async () => {
+    setGraphLoading(true);
+    try {
+      const res = await notesApi.getKnowledgeGraph();
+      setGraphData(res);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể tải bản đồ tri thức.');
+    } finally {
+      setGraphLoading(false);
+    }
+  }, [toast]);
 
   const loadTags = useCallback(async () => {
     const data = await tagsApi.listTags();
@@ -327,8 +413,21 @@ function WorkspaceContent() {
   }, []);
 
   const loadInsights = useCallback(async (range: 'week' | 'month') => {
-    const data = await insightsApi.getInsights(range);
+    const [data, habits] = await Promise.all([
+      insightsApi.getInsights(range),
+      insightsApi.getHabits(90).catch(() => null),
+    ]);
     setInsightsData(data);
+    if (habits) setHabitsData(habits);
+  }, []);
+
+  const loadFocusPrefs = useCallback(async () => {
+    try {
+      const prefs = await insightsApi.getFocusPreferences();
+      setFocusPrefs(prefs);
+    } catch {
+      // Optional preferences fallback to localStorage.
+    }
   }, []);
 
   useEffect(() => {
@@ -341,11 +440,12 @@ function WorkspaceContent() {
           await Promise.all([
             loadTimetable(weekStart),
             loadTasks(tasksPage, tasksPageSize, taskSearchQuery, taskTagFilter),
-            loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter),
+            loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter, semanticNoteSearch),
             loadArchivedNotes(archivedNotesPage, archivedNotesPageSize),
             loadArchivedTasks(archivedTasksPage, archivedTasksPageSize),
             loadTags(),
             loadInsights(insightsRange),
+            loadFocusPrefs(),
           ]);
         } catch (err: unknown) {
           if (active) {
@@ -368,6 +468,7 @@ function WorkspaceContent() {
     insightsRange,
     loadArchivedNotes,
     loadArchivedTasks,
+    loadFocusPrefs,
     loadInsights,
     loadNotes,
     loadTags,
@@ -377,6 +478,7 @@ function WorkspaceContent() {
     noteTagFilter,
     notesPage,
     notesPageSize,
+    semanticNoteSearch,
     router,
     taskSearchQuery,
     taskTagFilter,
@@ -399,7 +501,7 @@ function WorkspaceContent() {
 
   // Trigger throttled email reminder check on Vercel serverless while workspace is open
   useEffect(() => {
-    if (sessionState !== 'ready') return;
+    if (sessionState !== 'ready' || (deepFocusOpen && deepFocusDnd)) return;
     const triggerDispatch = () => {
       if (document.visibilityState === 'visible') {
         void apiFetch('/accounts/me/notification-preferences/dispatch', {
@@ -414,7 +516,7 @@ function WorkspaceContent() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', triggerDispatch);
     };
-  }, [sessionState]);
+  }, [deepFocusDnd, deepFocusOpen, sessionState]);
 
   const openCreateModalForDate = useCallback(
     (dateStr?: string, presetStart = '09:00', presetEnd = '10:00') => {
@@ -486,12 +588,12 @@ function WorkspaceContent() {
     openCreateModalForDate,
   ]);
 
-  async function refreshTasksViews() {
+  const refreshTasksViews = useCallback(async () => {
     await Promise.all([
       loadTimetable(weekStart),
       loadTasks(tasksPage, tasksPageSize, taskSearchQuery, taskTagFilter),
     ]);
-  }
+  }, [loadTasks, loadTimetable, taskSearchQuery, taskTagFilter, tasksPage, tasksPageSize, weekStart]);
 
   async function handleCreateTag(
     name: string,
@@ -917,6 +1019,78 @@ function WorkspaceContent() {
       toast.error(err instanceof Error ? err.message : 'Không thể lưu phiên tập trung.');
     }
   }
+
+  const handleSaveAmbientPrefs = useCallback(
+    (prefs: AmbientAudioPrefs) => {
+      const next: FocusPreferencesDto = {
+        dailyFocusGoalMinutes: focusPrefs?.dailyFocusGoalMinutes ?? 120,
+        ambientSound: toServerAmbientSound(prefs.mode),
+        ambientVolume: prefs.volume,
+        playDuringBreak: prefs.playDuringBreak,
+      };
+      setFocusPrefs(next);
+      void insightsApi.updateFocusPreferences(next).catch(() => {
+        // localStorage already keeps instant client state.
+      });
+    },
+    [focusPrefs?.dailyFocusGoalMinutes],
+  );
+
+  const handleUpdateDailyFocusGoal = useCallback(
+    (minutes: number) => {
+      const clamped = Math.max(15, Math.min(720, Math.round(minutes)));
+      const next: FocusPreferencesDto = {
+        dailyFocusGoalMinutes: clamped,
+        ambientSound: focusPrefs?.ambientSound ?? 'off',
+        ambientVolume: focusPrefs?.ambientVolume ?? 35,
+        playDuringBreak: focusPrefs?.playDuringBreak ?? true,
+      };
+      setFocusPrefs(next);
+      void insightsApi.updateFocusPreferences(next).catch(() => {});
+    },
+    [focusPrefs],
+  );
+
+  const todayRecordedFocusMinutes =
+    insightsData?.dailyStats.find((d) => d.date === todayVn)?.focusMinutes ??
+    habitsData?.heatmap.find((h) => h.date === todayVn)?.focusMinutes ??
+    0;
+
+  const handleLoadTaskNotesForFocus = useCallback(async (taskId: string) => {
+    const res = await tasksApi.listTaskNotes(taskId, 1, 20);
+    return res.items;
+  }, []);
+
+  const handleToggleSubtaskForFocus = useCallback(
+    async (taskId: string, subtaskId: string, isDone: boolean) => {
+      await tasksApi.updateSubtask(taskId, subtaskId, { isDone });
+      await refreshTasksViews();
+    },
+    [refreshTasksViews],
+  );
+
+  const handleQuickCreateLinkedNoteForFocus = useCallback(
+    async (taskId: string, title: string, body: string) => {
+      const safeBody = body
+        ? body
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .map((line) => `<p>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`)
+            .join('') || '<p></p>'
+        : '<p></p>';
+      const created = await notesApi.createNote({
+        title,
+        body: safeBody,
+        startsAt: new Date().toISOString(),
+      });
+      await tasksApi.linkNote(taskId, created.id);
+      await loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter);
+      toast.success('Đã tạo và liên kết ghi chú mới.');
+      return created;
+    },
+    [loadNotes, noteSearchQuery, noteTagFilter, notesPage, notesPageSize, toast],
+  );
 
   async function handleRestoreNote(note: NoteItem) {
     try {
@@ -1460,6 +1634,24 @@ function WorkspaceContent() {
 
                 <button
                   type="button"
+                  onClick={() => {
+                    const dates = weekData?.dates ?? [];
+                    const rangeText =
+                      dates.length >= 2
+                        ? `từ ${dates[0]} đến ${dates[dates.length - 1]}`
+                        : 'trong tuần này';
+                    chatPanelRef.current?.openWithPrompt(
+                      `Kiểm tra công việc quá hạn và đề xuất sắp xếp lại vào khoảng trống ${rangeText} (nếu không có việc quá hạn hãy liệt kê các khung giờ trống nổi bật).`,
+                    );
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300"
+                >
+                  <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Lập lịch AI
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setWeekStart(currentVietnamMonday())}
                   className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300"
                 >
@@ -1488,6 +1680,7 @@ function WorkspaceContent() {
               <TimeBlockingGrid
                 dates={weekData?.dates ?? []}
                 tasks={visibleWeekTasks}
+                ghostProposals={ghostProposals}
                 onClickSlot={(dateStr, sTime, eTime) =>
                   openCreateModalForDate(dateStr, sTime, eTime)
                 }
@@ -2089,6 +2282,17 @@ function WorkspaceContent() {
                 <button
                   type="button"
                   onClick={() => {
+                    setGraphOpen(true);
+                    void loadKnowledgeGraph();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-2 text-xs font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300"
+                >
+                  <Network className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Bản đồ tri thức
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     setTagManagerInitialTagId(noteTagFilter);
                     setTagManagerOpen(true);
                   }}
@@ -2114,7 +2318,11 @@ function WorkspaceContent() {
                   <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" strokeWidth={1.75} />
                   <input
                     type="search"
-                    placeholder="Tìm kiếm ghi chú theo tiêu đề hoặc nội dung..."
+                    placeholder={
+                      semanticNoteSearch
+                        ? 'Tìm theo ý nghĩa câu hỏi (VD: tối ưu hiệu năng)...'
+                        : 'Tìm kiếm ghi chú theo tiêu đề hoặc nội dung...'
+                    }
                     value={noteSearchQuery}
                     onChange={(e) => {
                       setNotesPage(1);
@@ -2123,18 +2331,39 @@ function WorkspaceContent() {
                     className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-blue-600 focus:bg-[var(--surface-input)] dark:focus:bg-slate-800 focus:outline-none dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100"
                   />
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-medium text-slate-400">Mẫu nhanh:</span>
-                  {NOTE_TEMPLATES.map((tpl) => (
-                    <Link
-                      key={tpl.id}
-                      href={`/notes/new?template=${tpl.id}`}
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-700"
-                    >
-                      + {tpl.label}
-                    </Link>
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setSemanticNoteSearch((v) => !v)}
+                  aria-pressed={semanticNoteSearch}
+                  title="Kết hợp tìm kiếm ngữ nghĩa AI và từ khóa"
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors ${
+                    semanticNoteSearch
+                      ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" strokeWidth={2} />
+                  {semanticNoteSearch ? 'Ngữ nghĩa AI: Bật' : 'Ngữ nghĩa AI'}
+                </button>
+              </div>
+              {semanticNoteSearch && (
+                <p className="text-[11px] text-blue-700 dark:text-blue-300">
+                  {semanticAvailable === false && noteSearchQuery.trim()
+                    ? 'Chưa tạo được vector ngữ nghĩa từ Gemini API — đang tạm hiển thị kết quả theo từ khóa.'
+                    : 'Đang bật Tìm kiếm Ngữ nghĩa AI: có thể tìm theo ý nghĩa (VD: "tối ưu hiệu năng" -> "Caching Redis & Index DB").'}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-medium text-slate-400">Mẫu nhanh:</span>
+                {NOTE_TEMPLATES.map((tpl) => (
+                  <Link
+                    key={tpl.id}
+                    href={`/notes/new?template=${tpl.id}`}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-700"
+                  >
+                    + {tpl.label}
+                  </Link>
+                ))}
               </div>
 
               {tags.length > 0 && (
@@ -2551,8 +2780,14 @@ function WorkspaceContent() {
         {tab === 'insights' && (
           <InsightsTab
             insights={insightsData}
+            habits={habitsData}
             range={insightsRange}
             onChangeRange={(next) => setInsightsRange(next)}
+            onRequestAiWeeklyReview={() => {
+              chatPanelRef.current?.openWithPrompt(
+                'Tổng kết tuần này và đề xuất tạo ghi chú Tổng kết tuần.',
+              );
+            }}
           />
         )}
       </main>
@@ -2569,6 +2804,28 @@ function WorkspaceContent() {
         onStartFocusSession={handleStartFocusSession}
         onSyncFocusSession={handleSyncFocusSession}
         onCompleteSession={handleCompleteFocusSession}
+        deepFocusOpen={deepFocusOpen}
+        onOpenDeepFocus={handleEnterDeepFocus}
+        onCloseDeepFocus={handleExitDeepFocus}
+        dndEnabled={deepFocusDnd}
+        suppressedNotificationsCount={suppressedToastCount}
+        onToggleDnd={() => setDeepFocusDnd((prev) => !prev)}
+        todayFocusMinutes={todayRecordedFocusMinutes}
+        dailyFocusGoalMinutes={focusPrefs?.dailyFocusGoalMinutes ?? 120}
+        onUpdateDailyFocusGoal={handleUpdateDailyFocusGoal}
+        serverAmbientPrefs={
+          focusPrefs
+            ? {
+                mode: focusPrefs.ambientSound,
+                volume: focusPrefs.ambientVolume,
+                playDuringBreak: focusPrefs.playDuringBreak,
+              }
+            : null
+        }
+        onSaveAmbientPrefs={handleSaveAmbientPrefs}
+        onLoadTaskNotes={handleLoadTaskNotesForFocus}
+        onToggleSubtask={handleToggleSubtaskForFocus}
+        onQuickCreateLinkedNote={handleQuickCreateLinkedNoteForFocus}
       />
 
       <MobileBottomNav
@@ -2577,16 +2834,24 @@ function WorkspaceContent() {
         onQuickCreate={() => openCreateModalForDate()}
       />
 
-      <ChatPanel
-        onTaskChanged={() => {
-          void refreshTasksViews().catch(() => toast.error('Không thể tải lại công việc.'));
-        }}
-        onNoteChanged={() => {
-          void loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter).catch(() =>
-            toast.error('Không thể tải lại danh sách ghi chú.'),
-          );
-        }}
-      />
+      <div aria-hidden={deepFocusOpen} className={deepFocusOpen ? 'hidden' : undefined}>
+        <ChatPanel
+          controlRef={chatPanelRef}
+          onSchedulePreview={setGhostProposals}
+          onOpenTimetable={() => {
+            setTab('timetable');
+            setTimetableMode('grid');
+          }}
+          onTaskChanged={() => {
+            void refreshTasksViews().catch(() => toast.error('Không thể tải lại công việc.'));
+          }}
+          onNoteChanged={() => {
+            void loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter).catch(() =>
+              toast.error('Không thể tải lại danh sách ghi chú.'),
+            );
+          }}
+        />
+      </div>
 
       <TaskDetailDrawer
         task={drawerTask}
@@ -2619,6 +2884,27 @@ function WorkspaceContent() {
         onDetachNoteTag={handleDetachNoteTag}
       />
 
+      <KnowledgeGraphView
+        open={graphOpen}
+        loading={graphLoading}
+        nodes={graphData.nodes}
+        edges={graphData.edges}
+        onClose={() => setGraphOpen(false)}
+        onRefresh={() => void loadKnowledgeGraph()}
+        onOpenNote={(noteId) => router.push(`/notes/${noteId}`)}
+        onOpenTaskId={(taskId) => {
+          const found =
+            tasksList.items.find((t) => t.id === taskId) ??
+            todayTasks.find((t) => t.id === taskId) ??
+            weekData?.tasks.find((t) => t.id === taskId);
+          if (found) {
+            void openTaskDrawer(found);
+          } else {
+            setTab('tasks');
+          }
+        }}
+      />
+
       <NotificationPrefsModal
         open={notifPrefsOpen}
         onClose={() => setNotifPrefsOpen(false)}
@@ -2633,6 +2919,30 @@ function WorkspaceContent() {
         onToggleTheme={toggleTheme}
         onSwitchTab={(next) => setTab(next)}
         onCreateTask={() => openCreateModalForDate()}
+        onQuickAddTask={async (parsed: ParsedQuickTask) => {
+          try {
+            const created = await tasksApi.createTask({
+              title: parsed.title,
+              scheduledDate: parsed.scheduledDate,
+              startTime: parsed.startTime,
+              endTime: parsed.endTime,
+            });
+            for (const tagName of parsed.tagNames) {
+              const existing = tags.find(
+                (t) => t.name.toLowerCase() === tagName.toLowerCase(),
+              );
+              const tagObj =
+                existing ?? (await tagsApi.createTag({ name: tagName, color: 'blue' }).catch(() => null));
+              if (tagObj) {
+                await tagsApi.attachToTask(created.id, tagObj.id).catch(() => {});
+              }
+            }
+            await Promise.all([refreshTasksViews(), loadTags(), loadInsights(insightsRange)]);
+            toast.success(`Đã tạo nhanh "${created.title}" (${parsed.startTime}–${parsed.endTime}).`);
+          } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : 'Không thể tạo nhanh công việc.');
+          }
+        }}
         onCreateNote={() => router.push('/notes/new')}
         onSelectTask={(task) => void openTaskDrawer(task)}
         onOpenNote={(noteId) => router.push(`/notes/${noteId}`)}

@@ -19,9 +19,18 @@ const HOURS = Array.from(
 const HOUR_HEIGHT_PX = 52;
 const TOTAL_HEIGHT_PX = HOURS.length * HOUR_HEIGHT_PX;
 
+export interface GhostScheduleProposal {
+  title: string;
+  scheduledDate: string;
+  startTime: string;
+  endTime: string;
+  op: 'CREATE' | 'UPDATE';
+}
+
 interface TimeBlockingGridProps {
   dates: string[];
   tasks: TaskItem[];
+  ghostProposals?: GhostScheduleProposal[];
   onClickSlot: (dateStr: string, startTime: string, endTime: string) => void;
   onSelectTask: (task: TaskItem) => void;
 }
@@ -29,6 +38,7 @@ interface TimeBlockingGridProps {
 export function TimeBlockingGrid({
   dates,
   tasks,
+  ghostProposals = [],
   onClickSlot,
   onSelectTask,
 }: TimeBlockingGridProps) {
@@ -191,6 +201,43 @@ export function TimeBlockingGrid({
                     </button>
                   );
                 })}
+
+                {/* Ghost AI Schedule Proposals */}
+                {ghostProposals
+                  .filter((g) => g.scheduledDate === dateStr)
+                  .map((g, gIdx) => {
+                    const [sh, sm] = g.startTime.slice(0, 5).split(':').map(Number);
+                    const [eh, em] = g.endTime.slice(0, 5).split(':').map(Number);
+                    const startMin = sh * 60 + sm;
+                    const endMin = eh * 60 + em;
+                    const gridStartMin = GRID_START_HOUR * 60;
+                    const gridSpan = (GRID_END_HOUR - GRID_START_HOUR) * 60;
+                    const clampedStart = Math.max(gridStartMin, startMin);
+                    const clampedEnd = Math.min(GRID_END_HOUR * 60, endMin);
+                    if (clampedEnd <= clampedStart) return null;
+                    const topPct = ((clampedStart - gridStartMin) / gridSpan) * 100;
+                    const heightPct = Math.max(3, ((clampedEnd - clampedStart) / gridSpan) * 100);
+                    return (
+                      <div
+                        key={`ghost-${g.title}-${gIdx}`}
+                        style={{
+                          top: `${topPct}%`,
+                          height: `${heightPct}%`,
+                          left: '4px',
+                          width: 'calc(100% - 8px)',
+                        }}
+                        title={`Đề xuất AI (${g.op === 'CREATE' ? 'Mới' : 'Đổi lịch'}): ${g.title}`}
+                        className="pointer-events-none absolute z-20 overflow-hidden rounded-lg border-2 border-dashed border-blue-500 bg-blue-50/90 px-2 py-1 text-left shadow-xs dark:border-blue-400 dark:bg-blue-950/80"
+                      >
+                        <span className="inline-block rounded bg-blue-600 px-1 py-0.2 text-[9px] font-semibold text-white">
+                          AI · {g.op === 'CREATE' ? 'Mới' : 'Đổi giờ'}
+                        </span>
+                        <p className="mt-0.5 truncate text-[11px] font-semibold text-blue-900 dark:text-blue-100">
+                          {g.title}
+                        </p>
+                      </div>
+                    );
+                  })}
               </div>
             );
           })}

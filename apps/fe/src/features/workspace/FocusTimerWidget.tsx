@@ -3,7 +3,9 @@
 import {
   BellRing,
   Check,
+  CloudRain,
   Coffee,
+  Maximize2,
   Minus,
   Pause,
   Play,
@@ -12,11 +14,22 @@ import {
   Timer,
   Volume2,
   VolumeX,
+  Wind,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { NoteItem } from '../notes/notes-api';
 import type { TaskItem, TaskProgress } from '../tasks/tasks-api';
 import {
+  AmbientAudioEngine,
+  loadAmbientAudioPrefs,
+  saveAmbientAudioPrefs,
+  type AmbientAudioPrefs,
+  type AmbientSoundMode,
+} from './ambient-audio';
+import { DeepFocusStation } from './DeepFocusStation';
+import {
+  computeBreakDurationMinutes,
   computeSlotElapsedSeconds,
   createInitialRuntimeState,
   pauseTimerMode,
@@ -54,12 +67,31 @@ interface FocusTimerWidgetProps {
     taskId?: string | null,
   ) => Promise<void>;
   onCompleteSession: (taskId: string, durationMinutes: number) => Promise<void>;
+  deepFocusOpen?: boolean;
+  onOpenDeepFocus?: () => void;
+  onCloseDeepFocus?: () => void;
+  dndEnabled?: boolean;
+  suppressedNotificationsCount?: number;
+  onToggleDnd?: () => void;
+  todayFocusMinutes?: number;
+  dailyFocusGoalMinutes?: number;
+  onUpdateDailyFocusGoal?: (minutes: number) => void;
+  serverAmbientPrefs?: AmbientAudioPrefs | null;
+  onSaveAmbientPrefs?: (prefs: AmbientAudioPrefs) => void;
+  onLoadTaskNotes?: (taskId: string) => Promise<NoteItem[]>;
+  onToggleSubtask?: (taskId: string, subtaskId: string, isDone: boolean) => Promise<void>;
+  onQuickCreateLinkedNote?: (
+    taskId: string,
+    title: string,
+    body: string,
+  ) => Promise<NoteItem | null>;
 }
 
 const PREFS_STORAGE_KEY = 'notebook_pomodoro_prefs';
 const STATE_STORAGE_KEY = 'notebook_pomodoro_state';
 const DEFAULT_FOCUS_MINUTES = 25;
 const DEFAULT_BREAK_MINUTES = 5;
+const DEFAULT_LONG_BREAK_MINUTES = 15;
 const WHEEL_ITEM_HEIGHT = 44;
 
 function formatMmSs(totalSeconds: number): string {
@@ -79,6 +111,9 @@ function clampMinutes(value: number, min: number, max: number): number {
 function loadStoredPrefs(): {
   focusMinutes: number;
   breakMinutes: number;
+  longBreakMinutes: number;
+  autoCycle: boolean;
+  completedFocusCycles: number;
   soundEnabled: boolean;
   adjustStyle: AdjustStyle;
 } {
@@ -86,6 +121,9 @@ function loadStoredPrefs(): {
     return {
       focusMinutes: DEFAULT_FOCUS_MINUTES,
       breakMinutes: DEFAULT_BREAK_MINUTES,
+      longBreakMinutes: DEFAULT_LONG_BREAK_MINUTES,
+      autoCycle: false,
+      completedFocusCycles: 0,
       soundEnabled: true,
       adjustStyle: 'stepper',
     };
@@ -96,6 +134,9 @@ function loadStoredPrefs(): {
       return {
         focusMinutes: DEFAULT_FOCUS_MINUTES,
         breakMinutes: DEFAULT_BREAK_MINUTES,
+        longBreakMinutes: DEFAULT_LONG_BREAK_MINUTES,
+        autoCycle: false,
+        completedFocusCycles: 0,
         soundEnabled: true,
         adjustStyle: 'stepper',
       };
@@ -103,6 +144,9 @@ function loadStoredPrefs(): {
     const parsed = JSON.parse(raw) as {
       focusMinutes?: unknown;
       breakMinutes?: unknown;
+      longBreakMinutes?: unknown;
+      autoCycle?: unknown;
+      completedFocusCycles?: unknown;
       soundEnabled?: unknown;
       adjustStyle?: unknown;
     };
@@ -115,6 +159,16 @@ function loadStoredPrefs(): {
         typeof parsed.breakMinutes === 'number'
           ? clampMinutes(parsed.breakMinutes, 1, 60)
           : DEFAULT_BREAK_MINUTES,
+      longBreakMinutes:
+        typeof parsed.longBreakMinutes === 'number'
+          ? clampMinutes(parsed.longBreakMinutes, 5, 60)
+          : DEFAULT_LONG_BREAK_MINUTES,
+      autoCycle: parsed.autoCycle === true,
+      completedFocusCycles:
+        typeof parsed.completedFocusCycles === 'number' &&
+        Number.isFinite(parsed.completedFocusCycles)
+          ? Math.max(0, Math.floor(parsed.completedFocusCycles))
+          : 0,
       soundEnabled: parsed.soundEnabled !== false,
       adjustStyle: parsed.adjustStyle === 'wheel' ? 'wheel' : 'stepper',
     };
@@ -122,6 +176,9 @@ function loadStoredPrefs(): {
     return {
       focusMinutes: DEFAULT_FOCUS_MINUTES,
       breakMinutes: DEFAULT_BREAK_MINUTES,
+      longBreakMinutes: DEFAULT_LONG_BREAK_MINUTES,
+      autoCycle: false,
+      completedFocusCycles: 0,
       soundEnabled: true,
       adjustStyle: 'stepper',
     };
@@ -353,6 +410,20 @@ export function FocusTimerWidget({
   onStartFocusSession,
   onSyncFocusSession,
   onCompleteSession,
+  deepFocusOpen = false,
+  onOpenDeepFocus,
+  onCloseDeepFocus,
+  dndEnabled = true,
+  suppressedNotificationsCount = 0,
+  onToggleDnd,
+  todayFocusMinutes = 0,
+  dailyFocusGoalMinutes = 120,
+  onUpdateDailyFocusGoal,
+  serverAmbientPrefs,
+  onSaveAmbientPrefs,
+  onLoadTaskNotes,
+  onToggleSubtask,
+  onQuickCreateLinkedNote,
 }: FocusTimerWidgetProps) {
   const [initialBundle] = useState<InitialTimerBundle>(loadInitialTimerBundle);
   const [focusMinutes, setFocusMinutes] = useState(
@@ -361,12 +432,34 @@ export function FocusTimerWidget({
   const [breakMinutes, setBreakMinutes] = useState(
     () => initialBundle.prefs.breakMinutes,
   );
+  const [longBreakMinutes] = useState(
+    () => initialBundle.prefs.longBreakMinutes,
+  );
+  const [autoCycle, setAutoCycle] = useState(
+    () => initialBundle.prefs.autoCycle,
+  );
+  const [completedFocusCycles, setCompletedFocusCycles] = useState(
+    () => initialBundle.prefs.completedFocusCycles,
+  );
   const [soundEnabled, setSoundEnabled] = useState(
     () => initialBundle.prefs.soundEnabled,
   );
   const [adjustStyle, setAdjustStyle] = useState<AdjustStyle>(
     () => initialBundle.prefs.adjustStyle,
   );
+  const [wrapUpSummary, setWrapUpSummary] = useState<{
+    id: number;
+    elapsedSeconds: number;
+    taskId: string;
+  } | null>(null);
+  const [ambientOverride, setAmbientOverride] = useState<AmbientAudioPrefs | null>(() => {
+    if (typeof window !== 'undefined' && window.localStorage.getItem('notebook_focus_audio_prefs')) {
+      return loadAmbientAudioPrefs();
+    }
+    return null;
+  });
+  const ambientPrefs: AmbientAudioPrefs =
+    ambientOverride ?? serverAmbientPrefs ?? loadAmbientAudioPrefs();
 
   const [timerState, setTimerState] = useState<TimerRuntimeState>(
     () => initialBundle.state,
@@ -377,10 +470,36 @@ export function FocusTimerWidget({
   );
 
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const ambientEngineRef = useRef<AmbientAudioEngine | null>(null);
   const alarmIntervalRef = useRef<number | null>(null);
   const timerStateRef = useRef<TimerRuntimeState>(initialBundle.state);
   const lastSyncedSecRef = useRef(initialBundle.elapsedSeconds);
   const handledReloadRef = useRef(false);
+  const autoCycleRef = useRef(autoCycle);
+  const completedCyclesRef = useRef(completedFocusCycles);
+  const focusMinutesRef = useRef(focusMinutes);
+  const breakMinutesRef = useRef(breakMinutes);
+  const longBreakMinutesRef = useRef(longBreakMinutes);
+  const activeTaskIdRef = useRef(activeTaskId);
+  const ambientPrefsRef = useRef(ambientPrefs);
+
+  useEffect(() => {
+    autoCycleRef.current = autoCycle;
+    completedCyclesRef.current = completedFocusCycles;
+    focusMinutesRef.current = focusMinutes;
+    breakMinutesRef.current = breakMinutes;
+    longBreakMinutesRef.current = longBreakMinutes;
+    activeTaskIdRef.current = activeTaskId;
+    ambientPrefsRef.current = ambientPrefs;
+  }, [
+    activeTaskId,
+    ambientPrefs,
+    autoCycle,
+    breakMinutes,
+    completedFocusCycles,
+    focusMinutes,
+    longBreakMinutes,
+  ]);
 
   const effectiveTaskId = activeTaskId || timerState.activeTaskId;
 
@@ -442,6 +561,7 @@ export function FocusTimerWidget({
           : 'Hết giờ nghỉ! Sẵn sàng quay lại tập trung.',
       );
       onOpen?.();
+      ambientEngineRef.current?.duck(3200);
       if (!soundEnabled) return;
       const ctx = ensureAudioContext();
       if (!ctx) return;
@@ -459,13 +579,83 @@ export function FocusTimerWidget({
     [ensureAudioContext, onOpen, soundEnabled],
   );
 
+  const shouldPlayAmbient =
+    ambientPrefs.mode !== 'off' &&
+    ambientPrefs.volume > 0 &&
+    (timerState.focus.running ||
+      (ambientPrefs.playDuringBreak && timerState.break.running) ||
+      Boolean(deepFocusOpen) ||
+      open);
+
+  const handleChangeAmbientPrefs = useCallback(
+    (patch: Partial<AmbientAudioPrefs>) => {
+      const base = ambientPrefsRef.current ?? serverAmbientPrefs ?? loadAmbientAudioPrefs();
+      const next: AmbientAudioPrefs = {
+        mode: patch.mode ?? base.mode,
+        volume: patch.volume ?? base.volume,
+        playDuringBreak: patch.playDuringBreak ?? base.playDuringBreak,
+        mixer: patch.mixer ?? base.mixer,
+      };
+      ambientPrefsRef.current = next;
+      setAmbientOverride(next);
+      saveAmbientAudioPrefs(next);
+      onSaveAmbientPrefs?.(next);
+      if (!ambientEngineRef.current) {
+        ambientEngineRef.current = new AmbientAudioEngine();
+      }
+      const activeNow =
+        next.mode !== 'off' &&
+        next.volume > 0 &&
+        (timerStateRef.current.focus.running ||
+          (next.playDuringBreak && timerStateRef.current.break.running) ||
+          Boolean(deepFocusOpen) ||
+          open);
+      void ambientEngineRef.current.sync({
+        mode: next.mode,
+        volume: next.volume,
+        enabled: activeNow,
+        mixer: next.mixer,
+      });
+    },
+    [deepFocusOpen, onSaveAmbientPrefs, open, serverAmbientPrefs],
+  );
+
+  useEffect(() => {
+    if (!ambientEngineRef.current) {
+      if (!shouldPlayAmbient) return;
+      ambientEngineRef.current = new AmbientAudioEngine();
+    }
+    void ambientEngineRef.current.sync({
+      mode: ambientPrefs.mode,
+      volume: ambientPrefs.volume,
+      enabled: shouldPlayAmbient,
+      mixer: ambientPrefs.mixer,
+    });
+  }, [ambientPrefs.mixer, ambientPrefs.mode, ambientPrefs.volume, shouldPlayAmbient]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     window.localStorage.setItem(
       PREFS_STORAGE_KEY,
-      JSON.stringify({ focusMinutes, breakMinutes, soundEnabled, adjustStyle }),
+      JSON.stringify({
+        focusMinutes,
+        breakMinutes,
+        longBreakMinutes,
+        autoCycle,
+        completedFocusCycles,
+        soundEnabled,
+        adjustStyle,
+      }),
     );
-  }, [focusMinutes, breakMinutes, soundEnabled, adjustStyle]);
+  }, [
+    focusMinutes,
+    breakMinutes,
+    longBreakMinutes,
+    autoCycle,
+    completedFocusCycles,
+    soundEnabled,
+    adjustStyle,
+  ]);
 
   useEffect(() => {
     timerStateRef.current = timerState;
@@ -510,6 +700,8 @@ export function FocusTimerWidget({
       if (alarmIntervalRef.current !== null) {
         window.clearInterval(alarmIntervalRef.current);
       }
+      ambientEngineRef.current?.dispose();
+      ambientEngineRef.current = null;
       if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
         void audioCtxRef.current.close().catch(() => {});
       }
@@ -549,9 +741,52 @@ export function FocusTimerWidget({
         }
       }
 
-      if (next !== current) {
-        timerStateRef.current = next;
-        setTimerState(next);
+      let transitionedState = next;
+      if (completedModes.includes('focus')) {
+        const nextCycles = completedCyclesRef.current + 1;
+        completedCyclesRef.current = nextCycles;
+        setCompletedFocusCycles(nextCycles);
+        setWrapUpSummary({
+          id: nowMs,
+          elapsedSeconds:
+            expiredFocusSnapshot?.elapsedSeconds ?? focusMinutesRef.current * 60,
+          taskId: expiredFocusSnapshot?.taskId || current.activeTaskId || activeTaskId,
+        });
+        const breakCalc = computeBreakDurationMinutes(
+          nextCycles,
+          breakMinutesRef.current,
+          longBreakMinutesRef.current,
+        );
+        if (autoCycleRef.current) {
+          const withBreak = resetTimerMode(transitionedState, 'break', breakCalc.minutes);
+          transitionedState = startTimerMode(
+            switchTimerTab(withBreak, 'break'),
+            'break',
+            nowMs,
+            undefined,
+            breakCalc.minutes,
+          );
+        } else if (breakCalc.isLongBreak && !transitionedState.break.hasStarted) {
+          transitionedState = resetTimerMode(transitionedState, 'break', breakCalc.minutes);
+        }
+      } else if (completedModes.includes('break') && autoCycleRef.current) {
+        const withFocus = resetTimerMode(
+          transitionedState,
+          'focus',
+          focusMinutesRef.current,
+        );
+        transitionedState = startTimerMode(
+          switchTimerTab(withFocus, 'focus'),
+          'focus',
+          nowMs,
+          activeTaskIdRef.current || transitionedState.activeTaskId,
+          focusMinutesRef.current,
+        );
+      }
+
+      if (transitionedState !== current) {
+        timerStateRef.current = transitionedState;
+        setTimerState(transitionedState);
       }
 
       if (expiredFocusSnapshot) {
@@ -609,7 +844,7 @@ export function FocusTimerWidget({
     onStatusChange,
   ]);
 
-  if (!open) return null;
+  if (!open && !deepFocusOpen) return null;
 
   const selectedTask = tasks.find((t) => t.id === effectiveTaskId);
   const currentTargetMinutes =
@@ -743,6 +978,13 @@ export function FocusTimerWidget({
     setTimerState(reset);
     lastSyncedSecRef.current = 0;
     setLiveElapsedSeconds(0);
+    if (snapshot.elapsedSeconds > 0) {
+      setWrapUpSummary({
+        id: nowMs,
+        elapsedSeconds: snapshot.elapsedSeconds,
+        taskId: snapshot.taskId,
+      });
+    }
     await flushFocusSnapshot(snapshot, true);
   }
 
@@ -754,16 +996,30 @@ export function FocusTimerWidget({
   }
 
   return (
-    <div className="animate-modal-in fixed inset-x-3 bottom-36 z-40 mx-auto max-h-[calc(100dvh-10rem)] w-auto max-w-sm overflow-y-auto rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 shadow-xl sm:inset-x-auto sm:right-4 sm:bottom-36 sm:w-84 md:right-24 md:bottom-6 md:max-h-[calc(100dvh-6.5rem)] dark:border-slate-800 dark:bg-slate-900">
-      <div className="mb-3 flex items-center justify-between">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
-          <Timer className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={2} />
-          Pomodoro Tập trung
-        </span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={handleTestBell}
+    <>
+      {open && !deepFocusOpen && (
+        <div className="animate-modal-in fixed inset-x-3 bottom-36 z-40 mx-auto max-h-[calc(100dvh-10rem)] w-auto max-w-[372px] overflow-y-auto rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 shadow-xl sm:inset-x-auto sm:right-4 sm:bottom-36 sm:w-[372px] md:right-24 md:bottom-6 md:max-h-[calc(100dvh-6.5rem)] dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-900 dark:text-slate-100">
+              <Timer className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={2} />
+              <span>Pomodoro Tập trung</span>
+            </span>
+            <div className="flex shrink-0 items-center gap-1">
+              {onOpenDeepFocus && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDeepFocus()}
+                  aria-label="Phóng to toàn màn hình & bật Không làm phiền"
+                  title="Phóng to toàn màn hình & bật Không làm phiền"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60"
+                >
+                  <Maximize2 className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span>Phóng to</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleTestBell}
             aria-label="Thử tiếng chuông"
             title="Thử chuông báo thức"
             className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/60"
@@ -1019,6 +1275,121 @@ export function FocusTimerWidget({
           </button>
         )}
       </div>
-    </div>
+
+      {/* Ambient Sound mini-bar */}
+      <div className="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/80 p-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+        <div className="flex items-center justify-between gap-1">
+          {(
+            [
+              { id: 'off', label: 'Tắt' },
+              { id: 'white_noise', label: 'White noise' },
+              { id: 'light_rain', label: 'Mưa nhẹ' },
+            ] as Array<{ id: AmbientSoundMode; label: string }>
+          ).map((opt) => {
+            const active = ambientPrefs.mode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleChangeAmbientPrefs({ mode: opt.id })}
+                className={`inline-flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
+                  active
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                {opt.id === 'white_noise' && <Wind className="h-3 w-3 shrink-0" strokeWidth={2} />}
+                {opt.id === 'light_rain' && <CloudRain className="h-3 w-3 shrink-0" strokeWidth={2} />}
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        {(ambientPrefs.mode === 'fireplace' ||
+          ambientPrefs.mode === 'ocean' ||
+          ambientPrefs.mode === 'cafe' ||
+          ambientPrefs.mode === 'mixer') && (
+          <p className="mt-1.5 text-[10px] font-medium text-blue-600 dark:text-blue-400">
+            Đang chọn:{' '}
+            {ambientPrefs.mode === 'fireplace'
+              ? 'Lò sưởi'
+              : ambientPrefs.mode === 'ocean'
+                ? 'Sóng biển'
+                : ambientPrefs.mode === 'cafe'
+                  ? 'Quán cà phê'
+                  : 'Trộn âm thanh (Mixer)'}{' '}
+            · Nhấn &quot;Phóng to&quot; để chỉnh chi tiết
+          </p>
+        )}
+        {ambientPrefs.mode !== 'off' && (
+          <div className="mt-2 flex items-center gap-2">
+            <Volume2 className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={2} />
+            <input
+              type="range"
+              aria-label="Âm lượng âm thanh tập trung"
+              min={0}
+              max={100}
+              value={ambientPrefs.volume}
+              onChange={(e) =>
+                handleChangeAmbientPrefs({ volume: Number(e.target.value) })
+              }
+              className="h-1 flex-1 cursor-pointer accent-blue-600"
+            />
+            <span className="w-7 text-right font-mono text-[10px] text-slate-500">
+              {ambientPrefs.volume}%
+            </span>
+          </div>
+        )}
+      </div>
+        </div>
+      )}
+
+      <DeepFocusStation
+        open={Boolean(deepFocusOpen)}
+        onClose={() => onCloseDeepFocus?.()}
+        tasks={tasks}
+        activeTaskId={effectiveTaskId}
+        onSelectTaskId={(nextId) => {
+          onSelectTaskId(nextId);
+          setTimerState((prev) => {
+            const updated = { ...prev, activeTaskId: nextId };
+            timerStateRef.current = updated;
+            return updated;
+          });
+        }}
+        viewMode={viewMode}
+        onSwitchMode={switchMode}
+        secondsLeft={secondsLeft}
+        running={running}
+        hasStarted={hasStarted}
+        liveElapsedSeconds={liveElapsedSeconds}
+        focusMinutes={focusMinutes}
+        breakMinutes={breakMinutes}
+        onTogglePlay={() => void handleTogglePlay()}
+        onReset={handleReset}
+        onSaveFocus={() => void handleSaveFocus()}
+        ambientPrefs={ambientPrefs}
+        ambientPlaying={shouldPlayAmbient}
+        onChangeAmbientPrefs={handleChangeAmbientPrefs}
+        onLoadTaskNotes={onLoadTaskNotes}
+        onToggleSubtask={onToggleSubtask}
+        onQuickCreateLinkedNote={onQuickCreateLinkedNote}
+        onCompleteTask={(taskId) => onStartTaskProgress(taskId, 'DONE')}
+        alarmMessage={alarmMessage}
+        onStopAlarm={stopAlarm}
+        dndEnabled={dndEnabled}
+        suppressedNotificationsCount={suppressedNotificationsCount}
+        onToggleDnd={onToggleDnd}
+        autoCycle={autoCycle}
+        onToggleAutoCycle={() => setAutoCycle((prev) => !prev)}
+        completedFocusCycles={completedFocusCycles}
+        longBreakMinutes={longBreakMinutes}
+        todayFocusMinutes={todayFocusMinutes}
+        dailyFocusGoalMinutes={dailyFocusGoalMinutes}
+        onUpdateDailyFocusGoal={onUpdateDailyFocusGoal}
+        wrapUpSummary={wrapUpSummary}
+        onDismissWrapUp={() => setWrapUpSummary(null)}
+      />
+    </>
   );
 }

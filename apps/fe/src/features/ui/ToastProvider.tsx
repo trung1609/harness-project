@@ -6,11 +6,15 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
-
-type ToastVariant = 'success' | 'error' | 'info';
+import {
+  enterDndToastState,
+  shouldSuppressToast,
+  type ToastVariant,
+} from './toast-dnd';
 
 interface ToastItem {
   id: number;
@@ -24,6 +28,10 @@ interface ToastContextValue {
     error: (message: string) => void;
     info: (message: string) => void;
   };
+  dndActive: boolean;
+  suppressedCount: number;
+  setDndActive: (active: boolean) => void;
+  clearSuppressedCount: () => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -32,13 +40,36 @@ let nextToastId = 1;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
+  const [dndActive, setDndActiveState] = useState(false);
+  const [suppressedCount, setSuppressedCount] = useState(0);
+  const dndRef = useRef(false);
 
   const dismiss = useCallback((id: number) => {
     setItems((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
+  const setDndActive = useCallback((active: boolean) => {
+    dndRef.current = active;
+    setDndActiveState(active);
+    if (active) {
+      const next = enterDndToastState();
+      if (next.clearVisible) {
+        setItems([]);
+      }
+      setSuppressedCount(next.suppressedCount);
+    }
+  }, []);
+
+  const clearSuppressedCount = useCallback(() => {
+    setSuppressedCount(0);
+  }, []);
+
   const push = useCallback(
     (variant: ToastVariant, message: string) => {
+      if (shouldSuppressToast(dndRef.current)) {
+        setSuppressedCount((prev) => prev + 1);
+        return;
+      }
       const id = nextToastId++;
       setItems((prev) => [...prev.slice(-4), { id, variant, message }]);
       window.setTimeout(() => {
@@ -55,8 +86,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         error: (msg) => push('error', msg),
         info: (msg) => push('info', msg),
       },
+      dndActive,
+      suppressedCount,
+      setDndActive,
+      clearSuppressedCount,
     }),
-    [push],
+    [clearSuppressedCount, dndActive, push, setDndActive, suppressedCount],
   );
 
   return (
@@ -120,4 +155,17 @@ export function useToast() {
     throw new Error('useToast must be used within ToastProvider');
   }
   return ctx.toast;
+}
+
+export function useToastDnd() {
+  const ctx = useContext(ToastContext);
+  if (!ctx) {
+    throw new Error('useToastDnd must be used within ToastProvider');
+  }
+  return {
+    dndActive: ctx.dndActive,
+    suppressedCount: ctx.suppressedCount,
+    setDndActive: ctx.setDndActive,
+    clearSuppressedCount: ctx.clearSuppressedCount,
+  };
 }

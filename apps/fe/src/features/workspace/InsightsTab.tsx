@@ -11,18 +11,26 @@ import {
   FileText,
   Flame,
   ListChecks,
+  Sparkles,
   Timer,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { apiDownload } from '../../lib/api/client';
-import type { DailyInsightPoint, InsightsSummary } from '../insights/insights-api';
+import type {
+  DailyInsightPoint,
+  HabitStatsResponse,
+  InsightsSummary,
+} from '../insights/insights-api';
 import { formatDisplayDate, formatVietnameseDayLabel } from '../tasks/workspace-helpers';
 import { useToast } from '../ui/ToastProvider';
+import { HabitHeatmapCard } from './HabitHeatmapCard';
 
 interface InsightsTabProps {
   insights: InsightsSummary | null;
+  habits?: HabitStatsResponse | null;
   range: 'week' | 'month';
   onChangeRange: (next: 'week' | 'month') => void;
+  onRequestAiWeeklyReview?: () => void;
 }
 
 interface ChartBucket {
@@ -111,8 +119,10 @@ function buildDayBucket(pt: DailyInsightPoint): ChartBucket {
 
 export function InsightsTab({
   insights,
+  habits = null,
   range,
   onChangeRange,
+  onRequestAiWeeklyReview,
 }: InsightsTabProps) {
   const toast = useToast();
   const [monthMode, setMonthMode] = useState<MonthChartMode>('weekly');
@@ -178,7 +188,18 @@ export function InsightsTab({
             </p>
           )}
         </div>
-        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800">
+        <div className="flex flex-wrap items-center gap-2">
+          {onRequestAiWeeklyReview && (
+            <button
+              type="button"
+              onClick={onRequestAiWeeklyReview}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+            >
+              <Sparkles className="h-3.5 w-3.5" strokeWidth={2} />
+              Tổng kết tuần AI
+            </button>
+          )}
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800">
           <button
             type="button"
             onClick={() => {
@@ -207,6 +228,7 @@ export function InsightsTab({
           >
             30 ngày qua
           </button>
+          </div>
         </div>
       </div>
 
@@ -736,6 +758,8 @@ export function InsightsTab({
           </button>
         </div>
       </section>
+
+      <HabitHeatmapCard habits={habits} />
     </div>
   );
 }

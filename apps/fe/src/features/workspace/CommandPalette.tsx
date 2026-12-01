@@ -14,12 +14,16 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { NoteItem } from '../notes/notes-api';
+import {
+  parseQuickTask,
+  type ParsedQuickTask,
+} from '../tasks/natural-language-parser';
 import type { TaskItem } from '../tasks/tasks-api';
 import { formatDisplayDate } from '../tasks/workspace-helpers';
 
 export interface CommandItem {
   id: string;
-  group: 'Hành động' | 'Điều hướng' | 'Công việc' | 'Ghi chú';
+  group: 'Tạo nhanh' | 'Hành động' | 'Điều hướng' | 'Công việc' | 'Ghi chú';
   title: string;
   subtitle?: string;
   onSelect: () => void;
@@ -34,6 +38,7 @@ interface CommandPaletteProps {
   onToggleTheme: () => void;
   onSwitchTab: (tab: 'today' | 'timetable' | 'tasks' | 'notes' | 'archive') => void;
   onCreateTask: () => void;
+  onQuickAddTask?: (parsed: ParsedQuickTask) => Promise<void> | void;
   onCreateNote: () => void;
   onSelectTask: (task: TaskItem) => void;
   onOpenNote: (noteId: string) => void;
@@ -52,6 +57,7 @@ function CommandPaletteBody({
   onToggleTheme,
   onSwitchTab,
   onCreateTask,
+  onQuickAddTask,
   onCreateNote,
   onSelectTask,
   onOpenNote,
@@ -164,12 +170,33 @@ function CommandPaletteBody({
     ];
 
     const q = query.trim().toLowerCase();
+    const parsedQuick = onQuickAddTask ? parseQuickTask(query) : null;
+    const quickItem: CommandItem[] = parsedQuick
+      ? [
+          {
+            id: 'act-quick-nlp-task',
+            group: 'Tạo nhanh',
+            title: `Tạo nhanh: "${parsedQuick.title}"`,
+            subtitle: `${formatDisplayDate(parsedQuick.scheduledDate)} · ${parsedQuick.startTime}–${parsedQuick.endTime}${
+              parsedQuick.tagNames.length > 0
+                ? ` · ${parsedQuick.tagNames.map((t) => `#${t}`).join(' ')}`
+                : ''
+            }`,
+            onSelect: () => {
+              onClose();
+              void onQuickAddTask?.(parsedQuick);
+            },
+          },
+        ]
+      : [];
+
     if (!q) return base.slice(0, 14);
-    return base.filter(
+    const filtered = base.filter(
       (item) =>
         item.title.toLowerCase().includes(q) ||
         (item.subtitle?.toLowerCase().includes(q) ?? false),
     );
+    return [...quickItem, ...filtered];
   }, [
     query,
     tasks,
@@ -177,6 +204,7 @@ function CommandPaletteBody({
     theme,
     onClose,
     onCreateTask,
+    onQuickAddTask,
     onCreateNote,
     onToggleTheme,
     onSwitchTab,
@@ -185,7 +213,7 @@ function CommandPaletteBody({
   ]);
 
   function renderIcon(item: CommandItem) {
-    if (item.id === 'act-create-task' || item.id === 'act-create-note') {
+    if (item.id === 'act-quick-nlp-task' || item.id === 'act-create-task' || item.id === 'act-create-note') {
       return <Plus className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={2} />;
     }
     if (item.id === 'act-theme') {
@@ -245,7 +273,7 @@ function CommandPaletteBody({
                 items[activeIndex].onSelect();
               }
             }}
-            placeholder="Tìm ghi chú, công việc hoặc nhập lệnh..."
+            placeholder='Tìm kiếm hoặc gõ nhanh: "Học SQL ngày mai 20h-21h30 #hoc-tap"...'
             className="flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-slate-100"
           />
           <button

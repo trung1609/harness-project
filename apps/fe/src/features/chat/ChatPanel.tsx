@@ -1,9 +1,15 @@
 'use client';
 
-import { ArrowUpRight, FileText, Image as ImageIcon, MessageCircle, Paperclip, Plus, Send, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, FileAudio, FileText, Image as ImageIcon, MessageCircle, Paperclip, Plus, Send, Sparkles, X } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useId, useImperativeHandle, useRef, useState, useSyncExternalStore, type FormEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import type { GhostScheduleProposal } from '../workspace/TimeBlockingGrid';
 import { ChatActionCard } from './ChatActionCard';
+import { VoiceCaptureButton } from './VoiceCaptureButton';
+
+export interface ChatPanelHandle {
+  openWithPrompt: (prompt: string) => void;
+}
 import { createChatApiClient, type ChatMessage, type ChatSource } from './chat-api';
 import { CHAT_MAX_ATTACHMENTS, CHAT_MESSAGE_MAX_LENGTH, createChatSession } from './chat-session';
 
@@ -86,6 +92,8 @@ function MessageBubble({ message, onFollowSource }: { message: ChatMessage; onFo
             >
               {file.mimeType.startsWith('image/') ? (
                 <ImageIcon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />
+              ) : file.mimeType.startsWith('audio/') ? (
+                <FileAudio aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />
               ) : (
                 <FileText aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />
               )}
@@ -125,9 +133,15 @@ function MessageBubble({ message, onFollowSource }: { message: ChatMessage; onFo
 export function ChatPanel({
   onTaskChanged,
   onNoteChanged,
+  onSchedulePreview,
+  onOpenTimetable,
+  controlRef,
 }: {
   onTaskChanged: () => void;
   onNoteChanged?: () => void;
+  onSchedulePreview?: (items: GhostScheduleProposal[]) => void;
+  onOpenTimetable?: () => void;
+  controlRef?: RefObject<ChatPanelHandle | null>;
 }) {
   const launcherRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -173,6 +187,15 @@ export function ChatPanel({
     const transcript = transcriptRef.current;
     if (open && transcript) transcript.scrollTop = transcript.scrollHeight;
   }, [action, error, messages, open, operation]);
+
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    if (draft) {
+      el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+    }
+  }, [draft, open]);
 
   useEffect(() => {
     const onResize = () => {
@@ -281,6 +304,36 @@ export function ChatPanel({
 
   const hasPendingAction = action?.status === 'PENDING';
 
+  useImperativeHandle(controlRef, () => ({
+    openWithPrompt(promptText: string) {
+      setOpen(true);
+      setPanelOffset(bubbleOffset);
+      session.setDraft(promptText);
+      window.setTimeout(() => composerRef.current?.focus(), 20);
+    },
+  }));
+
+  useEffect(() => {
+    if (!onSchedulePreview) return;
+    if (
+      action?.kind === 'APPLY_SCHEDULE_PLAN' &&
+      action.status === 'PENDING' &&
+      Array.isArray(action.after.items)
+    ) {
+      onSchedulePreview(
+        action.after.items.map((item) => ({
+          title: item.title,
+          scheduledDate: item.scheduledDate,
+          startTime: item.startTime,
+          endTime: item.endTime,
+          op: item.op,
+        })),
+      );
+    } else {
+      onSchedulePreview([]);
+    }
+  }, [action, onSchedulePreview]);
+
   return (
     <>
       {open && (
@@ -377,11 +430,36 @@ export function ChatPanel({
               </div>
             )}
             <div role="log" aria-label="Tin nhắn" className="space-y-4">
-              {messages.map((message, index) => (
-                <MessageBubble key={message.clientMessageId ?? index} message={message} onFollowSource={closeWidget} />
-              ))}
+              {messages.map((message, index) => {
+                const inlineAction = message.action
+                  ? action?.id === message.action.id
+                    ? action
+                    : message.action
+                  : null;
+                return (
+                  <div key={message.clientMessageId ?? index} className="space-y-3">
+                    <MessageBubble message={message} onFollowSource={closeWidget} />
+                    {inlineAction && (
+                      <ChatActionCard
+                        key={inlineAction.id}
+                        action={inlineAction}
+                        executedNoteId={action?.id === inlineAction.id ? executedNoteId : null}
+                        busy={operation !== null}
+                        confirmationUncertain={
+                          action?.id === inlineAction.id ? confirmationUncertain : false
+                        }
+                        onDecision={(decision, actionId) => {
+                          void decide(decision, actionId);
+                        }}
+                        onFollowNote={closeWidget}
+                        onOpenTimetable={onOpenTimetable}
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
-            {action && (
+            {action && !messages.some((m) => m.action?.id === action.id) && (
               <ChatActionCard
                 key={action.id}
                 action={action}
@@ -390,6 +468,7 @@ export function ChatPanel({
                 confirmationUncertain={confirmationUncertain}
                 onDecision={(decision, actionId) => { void decide(decision, actionId); }}
                 onFollowNote={closeWidget}
+                onOpenTimetable={onOpenTimetable}
               />
             )}
             {operation && (
@@ -432,6 +511,8 @@ export function ChatPanel({
                   >
                     {file.type.startsWith('image/') ? (
                       <ImageIcon aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />
+                    ) : file.type.startsWith('audio/') ? (
+                      <FileAudio aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />
                     ) : (
                       <FileText aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />
                     )}
@@ -454,7 +535,7 @@ export function ChatPanel({
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.md,.markdown,.csv,.json,image/png,image/jpeg,image/webp,application/pdf,text/plain,text/markdown,text/csv,application/json"
+                accept=".png,.jpg,.jpeg,.webp,.pdf,.webm,.m4a,.ogg,.wav,.txt,.md,.markdown,.csv,.json,image/png,image/jpeg,image/webp,application/pdf,audio/webm,audio/mp4,audio/ogg,audio/wav,text/plain,text/markdown,text/csv,application/json"
                 className="sr-only"
                 onChange={(event) => {
                   const list = event.target.files ? Array.from(event.target.files) : [];
@@ -466,13 +547,23 @@ export function ChatPanel({
               <button
                 type="button"
                 aria-label="Đính kèm ảnh hoặc tệp"
-                title={`Đính kèm tối đa ${CHAT_MAX_ATTACHMENTS} ảnh/PDF/tệp (<= 3 MB)`}
+                title={`Đính kèm tối đa ${CHAT_MAX_ATTACHMENTS} ảnh/PDF/ghi âm/tệp (<= 3 MB)`}
                 disabled={operation !== null || sessionFailed || draftFiles.length >= CHAT_MAX_ATTACHMENTS}
                 onClick={() => fileInputRef.current?.click()}
                 className="flex size-9 shrink-0 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-200/70 hover:text-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-45 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-blue-400"
               >
                 <Paperclip aria-hidden="true" className="size-4" strokeWidth={1.75} />
               </button>
+              <VoiceCaptureButton
+                disabled={operation !== null || sessionFailed || draftFiles.length >= CHAT_MAX_ATTACHMENTS}
+                onRecorded={(audioFile) => {
+                  session.addFiles([audioFile]);
+                  if (!draft.trim()) {
+                    session.setDraft('Nghe đoạn ghi âm này và đề xuất tạo công việc hoặc ghi chú phù hợp.');
+                  }
+                  composerRef.current?.focus();
+                }}
+              />
               <textarea
                 ref={composerRef}
                 id={composerId}
@@ -499,8 +590,8 @@ export function ChatPanel({
                     event.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder="Hỏi trợ lý hoặc đính kèm ảnh/tệp..."
-                className="max-h-28 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-2 text-base leading-5 text-slate-900 placeholder:text-slate-400 focus:outline-none sm:text-sm dark:text-slate-100 dark:placeholder:text-slate-400"
+                placeholder="Hỏi trợ lý hoặc đính kèm tệp..."
+                className="max-h-36 min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-2 text-base leading-5 text-slate-900 placeholder:text-slate-400 focus:outline-none sm:text-sm dark:text-slate-100 dark:placeholder:text-slate-400"
               />
               <button
                 type="submit"

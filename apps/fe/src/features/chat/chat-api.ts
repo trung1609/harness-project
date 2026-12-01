@@ -21,14 +21,27 @@ export type ChatTaskValues = Partial<Pick<
   TaskItem, 'title' | 'scheduledDate' | 'startTime' | 'endTime' | 'progress' | 'seriesId'
 >>;
 
+export interface SchedulePlanProposalItem {
+  op: 'CREATE' | 'UPDATE';
+  taskId?: string;
+  title: string;
+  scheduledDate: string;
+  startTime: string;
+  endTime: string;
+  progress?: TaskItem['progress'];
+  before?: ChatTaskValues;
+}
+
 export type ChatActionValues = ChatTaskValues & {
   body?: string;
   startsAt?: string;
+  summary?: string;
+  items?: SchedulePlanProposalItem[];
 };
 
 export interface ChatAction {
   id: string;
-  kind: 'CREATE_TASK' | 'UPDATE_TASK' | 'CREATE_NOTE';
+  kind: 'CREATE_TASK' | 'UPDATE_TASK' | 'CREATE_NOTE' | 'APPLY_SCHEDULE_PLAN';
   status: ChatActionStatus;
   before: ChatTaskValues | null;
   after: ChatActionValues;

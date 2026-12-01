@@ -303,12 +303,18 @@ test('ChatPanel renders a fixed bottom-right floating chat bubble instead of an 
     '../tasks/workspace-helpers': workspaceHelpers,
     '../workspace/ui-tokens': uiTokens,
   });
+  const voiceModule = await loadModule('features/chat/VoiceCaptureButton.tsx', {
+    'lucide-react': icons,
+    react: reactModule,
+    'react/jsx-runtime': jsxRuntime,
+  });
   const { ChatPanel } = await loadModule('features/chat/ChatPanel.tsx', {
     'lucide-react': icons,
     'next/link': { default: () => null },
     react: reactModule,
     'react/jsx-runtime': jsxRuntime,
     './ChatActionCard': actionCardModule,
+    './VoiceCaptureButton': voiceModule,
     './chat-api': apiModule,
     './chat-session': sessionModule,
   });
@@ -334,12 +340,18 @@ test('clampDragOffset keeps dragged chat bubble and widget inside the viewport',
     '../tasks/workspace-helpers': workspaceHelpers,
     '../workspace/ui-tokens': uiTokens,
   });
+  const voiceModule = await loadModule('features/chat/VoiceCaptureButton.tsx', {
+    'lucide-react': icons,
+    react: reactModule,
+    'react/jsx-runtime': jsxRuntime,
+  });
   const { clampDragOffset, ChatPanel } = await loadModule('features/chat/ChatPanel.tsx', {
     'lucide-react': icons,
     'next/link': { default: () => null },
     react: reactModule,
     'react/jsx-runtime': jsxRuntime,
     './ChatActionCard': actionCardModule,
+    './VoiceCaptureButton': voiceModule,
     './chat-api': apiModule,
     './chat-session': sessionModule,
   });
@@ -501,4 +513,37 @@ test('chat session persists across widget close/reload until reset and clears on
 
   const notePageSource = await readFile(new URL('../../src/app/notes/[noteId]/page.tsx', import.meta.url), 'utf8');
   assert.ok(notePageSource.includes('ChatPanel'));
+});
+
+test('settled action stays attached to its originating turn and newer messages appear below it', async () => {
+  let turns = 0;
+  const { session } = await setup(async (url) => {
+    if (url.endsWith('/conversations')) return json(201, { id: 'chat-order-1' });
+    if (url.endsWith('/messages')) {
+      turns += 1;
+      return json(
+        200,
+        turns === 1
+          ? proposedReply
+          : { kind: 'ANSWER', reply: 'Đây là tổng kết tuần mới.', sources: [] },
+      );
+    }
+    if (url.endsWith('/confirm')) return json(200, { status: 'EXECUTED', result: { id: 'task-1' } });
+    assert.fail(`Unexpected request ${url}`);
+  });
+
+  session.setDraft('Lập lịch hôm nay');
+  await session.sendMessage();
+  assert.equal(session.getSnapshot().messages[1].action?.id, proposal.id);
+
+  await session.resolveAction('confirm', proposal.id, () => {});
+  assert.equal(session.getSnapshot().messages[1].action?.status, 'EXECUTED');
+
+  session.setDraft('Tổng kết tuần');
+  await session.sendMessage();
+  const snap = session.getSnapshot();
+  assert.equal(snap.messages.length, 4);
+  assert.equal(snap.messages[1].action?.status, 'EXECUTED');
+  assert.equal(snap.messages[3].content, 'Đây là tổng kết tuần mới.');
+  assert.equal(snap.action, null);
 });

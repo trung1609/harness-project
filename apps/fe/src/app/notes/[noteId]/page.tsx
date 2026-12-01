@@ -7,6 +7,7 @@ import {
   CalendarDays,
   Check,
   Clock,
+  Copy,
   FilePlus2,
   History,
   Link2,
@@ -16,6 +17,8 @@ import {
   Pin,
   Plus,
   RotateCcw,
+  Share2,
+  Sparkles,
   Tag,
   Trash2,
   X,
@@ -29,6 +32,8 @@ import { NOTE_TEMPLATES } from '../../../features/notes/note-templates';
 import {
   createNotesApiClient,
   type NoteRevisionItem,
+  type NoteShareStatus,
+  type RelatedNoteItem,
 } from '../../../features/notes/notes-api';
 import { TagBadge } from '../../../features/tags/TagBadge';
 import { createTagsApiClient, type TagItem } from '../../../features/tags/tags-api';
@@ -78,9 +83,23 @@ function NoteEditorContent() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [focusMode, setFocusMode] = useState(false);
   const [backlinks, setBacklinks] = useState<TaskItem[]>([]);
+  const [relatedNotes, setRelatedNotes] = useState<RelatedNoteItem[]>([]);
   const [revisionsOpen, setRevisionsOpen] = useState(false);
   const [revisions, setRevisions] = useState<NoteRevisionItem[]>([]);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [shareStatus, setShareStatus] = useState<NoteShareStatus | null>(null);
+  const [shareExpiresDays, setShareExpiresDays] = useState<'7' | '30' | 'never'>('7');
+  const [generatedShareUrl, setGeneratedShareUrl] = useState<string | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
   const editorContainerRef = useRef<HTMLDivElement | null>(null);
+  const titleInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = titleInputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [title, loading, focusMode]);
 
   useEffect(() => {
     let active = true;
@@ -100,8 +119,9 @@ function NoteEditorContent() {
     void Promise.all([
       notesApi.getNote(noteId),
       notesApi.listLinkedTasks(noteId, 1, 20).catch(() => ({ items: [] })),
+      notesApi.getRelatedNotes(noteId).catch(() => ({ items: [] })),
     ])
-      .then(([note, linked]) => {
+      .then(([note, linked, related]) => {
         if (!active) return;
         setTitle(note.title);
         setBody(note.body);
@@ -110,6 +130,7 @@ function NoteEditorContent() {
         setNoteTags(note.tags ?? []);
         setTimestamp(note.updatedAt || note.startsAt);
         setBacklinks(linked.items);
+        setRelatedNotes(related.items);
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -144,6 +165,64 @@ function NoteEditorContent() {
     setBody(tpl.body);
     setAppliedTemplateId(tpl.id);
     setTemplateApplyCount((c) => c + 1);
+  }
+
+  async function openShareModal() {
+    if (isNew) return;
+    setShareModalOpen(true);
+    setShareBusy(true);
+    try {
+      const status = await notesApi.getShareStatus(noteId);
+      setShareStatus(status);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể tải trạng thái chia sẻ.');
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
+  async function handleCreateShareLink() {
+    if (isNew) return;
+    setShareBusy(true);
+    try {
+      const days = shareExpiresDays === 'never' ? null : Number(shareExpiresDays);
+      const created = await notesApi.createShare(noteId, days);
+      const fullUrl =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}${created.sharePath}`
+          : created.sharePath;
+      setGeneratedShareUrl(fullUrl);
+      setShareStatus({
+        active: true,
+        shareId: created.shareId,
+        expiresAt: created.expiresAt,
+        viewCount: 0,
+        createdAt: created.createdAt,
+      });
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(fullUrl).catch(() => {});
+      }
+      toast.success('Đã tạo link chia sẻ công khai và sao chép vào clipboard.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể tạo link chia sẻ.');
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
+  async function handleRevokeShareLink() {
+    if (isNew) return;
+    setShareBusy(true);
+    try {
+      await notesApi.revokeShare(noteId);
+      setShareStatus({ active: false });
+      setGeneratedShareUrl(null);
+      toast.success('Đã thu hồi quyền truy cập công khai.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Không thể thu hồi link chia sẻ.');
+    } finally {
+      setShareBusy(false);
+    }
   }
 
   async function handleTogglePin() {
@@ -276,6 +355,16 @@ function NoteEditorContent() {
               <>
                 <button
                   type="button"
+                  onClick={() => void openShareModal()}
+                  aria-label="Chia sẻ công khai"
+                  title="Chia sẻ link chỉ đọc"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 p-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-blue-50 hover:text-blue-600 sm:px-2.5 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-blue-950/60"
+                >
+                  <Share2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  <span className="hidden sm:inline">Chia sẻ</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => void openRevisionsModal()}
                   aria-label="Lịch sử phiên bản"
                   title="Lịch sử phiên bản"
@@ -384,13 +473,20 @@ function NoteEditorContent() {
             </div>
           ) : (
             <div className="space-y-4">
-              <input
-                type="text"
+              <textarea
+                ref={titleInputRef}
+                rows={1}
                 autoFocus
                 placeholder="Tiêu đề"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="w-full border-0 bg-transparent p-0 text-2xl font-bold tracking-tight text-slate-900 placeholder:text-slate-300 focus:outline-none sm:text-3xl dark:text-slate-50 dark:placeholder:text-slate-600"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    editorContainerRef.current?.focus();
+                  }
+                }}
+                className="w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-2xl leading-tight font-bold tracking-tight text-slate-900 placeholder:text-slate-300 focus:outline-none sm:text-3xl dark:text-slate-50 dark:placeholder:text-slate-600"
               />
               <NoteRichEditor
                 key={editorRevisionKey}
@@ -510,6 +606,35 @@ function NoteEditorContent() {
                 )}
               </section>
             )}
+
+            {/* Related Notes panel */}
+            {!isNew && relatedNotes.length > 0 && (
+              <section className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/70">
+                <h2 className="mb-3 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+                  <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" strokeWidth={2} />
+                  Ghi chú liên quan ({relatedNotes.length})
+                </h2>
+                <ul className="space-y-2">
+                  {relatedNotes.map((rel) => (
+                    <li key={rel.id}>
+                      <Link
+                        href={`/notes/${rel.id}`}
+                        className="block rounded-xl border border-slate-200 bg-[var(--surface-card)] p-2.5 transition-colors hover:border-blue-400 dark:border-slate-800 dark:bg-slate-900"
+                      >
+                        <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {rel.title}
+                        </p>
+                        <p className="mt-0.5 text-[10px] text-slate-400">
+                          {rel.reason === 'semantic'
+                            ? `Tương đồng ngữ nghĩa (${Math.round(rel.similarity * 100)}%)`
+                            : 'Cùng thẻ phân loại'}
+                        </p>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
           </aside>
         )}
       </main>
@@ -567,6 +692,108 @@ function NoteEditorContent() {
                 ))}
               </ul>
             )}
+          </div>
+        </div>
+      )}
+
+      {shareModalOpen && (
+        <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
+          <div className="animate-modal-in w-full max-w-md rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
+                <Share2 className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" strokeWidth={2} />
+                Chia sẻ ghi chú chỉ đọc
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" strokeWidth={2} />
+              </button>
+            </div>
+            <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
+              Bất kỳ ai có liên kết đều có thể đọc nội dung ghi chú này (không thấy ghi chú khác hay công việc của bạn).
+            </p>
+
+            {shareStatus?.active && (
+              <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-900 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200">
+                <p className="font-semibold">Đang bật chia sẻ công khai</p>
+                <p className="mt-0.5 opacity-80">
+                  Lượt xem: {shareStatus.viewCount ?? 0} ·{' '}
+                  {shareStatus.expiresAt
+                    ? `Hết hạn: ${formatDateTimeVi(shareStatus.expiresAt)}`
+                    : 'Không giới hạn thời gian'}
+                </p>
+                {generatedShareUrl && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={generatedShareUrl}
+                      className="flex-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-800 dark:border-blue-800 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                          void navigator.clipboard.writeText(generatedShareUrl);
+                          toast.success('Đã sao chép liên kết.');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-700"
+                    >
+                      <Copy className="h-3.5 w-3.5" strokeWidth={2} />
+                      Copy
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="mb-4">
+              <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300">
+                Thời hạn liên kết mới
+              </label>
+              <select
+                value={shareExpiresDays}
+                onChange={(e) =>
+                  setShareExpiresDays(e.target.value as '7' | '30' | 'never')
+                }
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="7">7 ngày</option>
+                <option value="30">30 ngày</option>
+                <option value="never">Không giới hạn</option>
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              {shareStatus?.active ? (
+                <button
+                  type="button"
+                  disabled={shareBusy}
+                  onClick={() => void handleRevokeShareLink()}
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300"
+                >
+                  Thu hồi link
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                disabled={shareBusy}
+                onClick={() => void handleCreateShareLink()}
+                className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {shareBusy
+                  ? 'Đang xử lý...'
+                  : shareStatus?.active
+                    ? 'Tạo link mới (thay thế cũ)'
+                    : 'Tạo link công khai'}
+              </button>
+            </div>
           </div>
         </div>
       )}
