@@ -55,7 +55,10 @@ import {
   type HabitStatsResponse,
   type InsightsSummary,
 } from '../../features/insights/insights-api';
-import type { AmbientAudioPrefs } from '../../features/workspace/ambient-audio';
+import {
+  toServerAmbientSound,
+  type AmbientAudioPrefs,
+} from '../../features/workspace/ambient-audio';
 import { NOTE_TEMPLATES } from '../../features/notes/note-templates';
 import {
   createNotesApiClient,
@@ -91,7 +94,7 @@ import {
   todayVietnamDate,
 } from '../../features/tasks/workspace-helpers';
 import { useTheme } from '../../features/ui/ThemeProvider';
-import { useToast } from '../../features/ui/ToastProvider';
+import { useToast, useToastDnd } from '../../features/ui/ToastProvider';
 import { CommandPalette } from '../../features/workspace/CommandPalette';
 import {
   FocusTimerWidget,
@@ -148,6 +151,11 @@ function WorkspaceContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const toast = useToast();
+  const {
+    suppressedCount: suppressedToastCount,
+    setDndActive: setToastDndActive,
+    clearSuppressedCount,
+  } = useToastDnd();
   const { theme, toggleTheme } = useTheme();
   const [sessionState, setSessionState] = useState<'checking' | 'ready' | 'revoked'>('checking');
   const queryTab = searchParams.get('tab');
@@ -228,6 +236,7 @@ function WorkspaceContent() {
   const [focusPrefs, setFocusPrefs] = useState<FocusPreferencesDto | null>(null);
   const [focusTimerOpen, setFocusTimerOpen] = useState(false);
   const [deepFocusOpen, setDeepFocusOpen] = useState(false);
+  const [deepFocusDnd, setDeepFocusDnd] = useState(true);
   const [focusTaskId, setFocusTaskId] = useState('');
   const [focusTimerStatus, setFocusTimerStatus] = useState<FocusTimerStatus>({
     running: false,
@@ -239,6 +248,40 @@ function WorkspaceContent() {
   const handleOpenFocusTimer = useCallback(() => {
     setFocusTimerOpen(true);
   }, []);
+  const handleEnterDeepFocus = useCallback(() => {
+    setDeepFocusDnd(true);
+    setToastDndActive(true);
+    setDeepFocusOpen(true);
+    if (
+      typeof document !== 'undefined' &&
+      !document.fullscreenElement &&
+      typeof document.documentElement.requestFullscreen === 'function'
+    ) {
+      void document.documentElement.requestFullscreen().catch(() => {});
+    }
+  }, [setToastDndActive]);
+  const handleExitDeepFocus = useCallback(() => {
+    setDeepFocusOpen(false);
+    setToastDndActive(false);
+    clearSuppressedCount();
+    if (
+      typeof document !== 'undefined' &&
+      document.fullscreenElement &&
+      typeof document.exitFullscreen === 'function'
+    ) {
+      void document.exitFullscreen().catch(() => {});
+    }
+  }, [clearSuppressedCount, setToastDndActive]);
+
+  useEffect(() => {
+    const activeDnd = deepFocusOpen && deepFocusDnd;
+    setToastDndActive(activeDnd);
+    return () => {
+      if (activeDnd) {
+        setToastDndActive(false);
+      }
+    };
+  }, [deepFocusDnd, deepFocusOpen, setToastDndActive]);
   const [notifPrefsOpen, setNotifPrefsOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
@@ -458,7 +501,7 @@ function WorkspaceContent() {
 
   // Trigger throttled email reminder check on Vercel serverless while workspace is open
   useEffect(() => {
-    if (sessionState !== 'ready') return;
+    if (sessionState !== 'ready' || (deepFocusOpen && deepFocusDnd)) return;
     const triggerDispatch = () => {
       if (document.visibilityState === 'visible') {
         void apiFetch('/accounts/me/notification-preferences/dispatch', {
@@ -473,7 +516,7 @@ function WorkspaceContent() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', triggerDispatch);
     };
-  }, [sessionState]);
+  }, [deepFocusDnd, deepFocusOpen, sessionState]);
 
   const openCreateModalForDate = useCallback(
     (dateStr?: string, presetStart = '09:00', presetEnd = '10:00') => {
@@ -981,7 +1024,7 @@ function WorkspaceContent() {
     (prefs: AmbientAudioPrefs) => {
       const next: FocusPreferencesDto = {
         dailyFocusGoalMinutes: focusPrefs?.dailyFocusGoalMinutes ?? 120,
-        ambientSound: prefs.mode,
+        ambientSound: toServerAmbientSound(prefs.mode),
         ambientVolume: prefs.volume,
         playDuringBreak: prefs.playDuringBreak,
       };
@@ -992,6 +1035,26 @@ function WorkspaceContent() {
     },
     [focusPrefs?.dailyFocusGoalMinutes],
   );
+
+  const handleUpdateDailyFocusGoal = useCallback(
+    (minutes: number) => {
+      const clamped = Math.max(15, Math.min(720, Math.round(minutes)));
+      const next: FocusPreferencesDto = {
+        dailyFocusGoalMinutes: clamped,
+        ambientSound: focusPrefs?.ambientSound ?? 'off',
+        ambientVolume: focusPrefs?.ambientVolume ?? 35,
+        playDuringBreak: focusPrefs?.playDuringBreak ?? true,
+      };
+      setFocusPrefs(next);
+      void insightsApi.updateFocusPreferences(next).catch(() => {});
+    },
+    [focusPrefs],
+  );
+
+  const todayRecordedFocusMinutes =
+    insightsData?.dailyStats.find((d) => d.date === todayVn)?.focusMinutes ??
+    habitsData?.heatmap.find((h) => h.date === todayVn)?.focusMinutes ??
+    0;
 
   const handleLoadTaskNotesForFocus = useCallback(async (taskId: string) => {
     const res = await tasksApi.listTaskNotes(taskId, 1, 20);
@@ -1578,7 +1641,7 @@ function WorkspaceContent() {
                         ? `từ ${dates[0]} đến ${dates[dates.length - 1]}`
                         : 'trong tuần này';
                     chatPanelRef.current?.openWithPrompt(
-                      `Xếp các công việc quá hạn hoặc chưa xếp lịch vào khoảng trống ${rangeText}.`,
+                      `Kiểm tra công việc quá hạn và đề xuất sắp xếp lại vào khoảng trống ${rangeText} (nếu không có việc quá hạn hãy liệt kê các khung giờ trống nổi bật).`,
                     );
                   }}
                   className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300"
@@ -2742,8 +2805,14 @@ function WorkspaceContent() {
         onSyncFocusSession={handleSyncFocusSession}
         onCompleteSession={handleCompleteFocusSession}
         deepFocusOpen={deepFocusOpen}
-        onOpenDeepFocus={() => setDeepFocusOpen(true)}
-        onCloseDeepFocus={() => setDeepFocusOpen(false)}
+        onOpenDeepFocus={handleEnterDeepFocus}
+        onCloseDeepFocus={handleExitDeepFocus}
+        dndEnabled={deepFocusDnd}
+        suppressedNotificationsCount={suppressedToastCount}
+        onToggleDnd={() => setDeepFocusDnd((prev) => !prev)}
+        todayFocusMinutes={todayRecordedFocusMinutes}
+        dailyFocusGoalMinutes={focusPrefs?.dailyFocusGoalMinutes ?? 120}
+        onUpdateDailyFocusGoal={handleUpdateDailyFocusGoal}
         serverAmbientPrefs={
           focusPrefs
             ? {
@@ -2765,22 +2834,24 @@ function WorkspaceContent() {
         onQuickCreate={() => openCreateModalForDate()}
       />
 
-      <ChatPanel
-        controlRef={chatPanelRef}
-        onSchedulePreview={setGhostProposals}
-        onOpenTimetable={() => {
-          setTab('timetable');
-          setTimetableMode('grid');
-        }}
-        onTaskChanged={() => {
-          void refreshTasksViews().catch(() => toast.error('Không thể tải lại công việc.'));
-        }}
-        onNoteChanged={() => {
-          void loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter).catch(() =>
-            toast.error('Không thể tải lại danh sách ghi chú.'),
-          );
-        }}
-      />
+      <div aria-hidden={deepFocusOpen} className={deepFocusOpen ? 'hidden' : undefined}>
+        <ChatPanel
+          controlRef={chatPanelRef}
+          onSchedulePreview={setGhostProposals}
+          onOpenTimetable={() => {
+            setTab('timetable');
+            setTimetableMode('grid');
+          }}
+          onTaskChanged={() => {
+            void refreshTasksViews().catch(() => toast.error('Không thể tải lại công việc.'));
+          }}
+          onNoteChanged={() => {
+            void loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter).catch(() =>
+              toast.error('Không thể tải lại danh sách ghi chú.'),
+            );
+          }}
+        />
+      </div>
 
       <TaskDetailDrawer
         task={drawerTask}

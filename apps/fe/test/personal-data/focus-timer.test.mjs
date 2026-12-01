@@ -109,3 +109,62 @@ test('rehydrate detects expiration during reload and FocusTimerWidget keeps stat
   assert.ok(widgetSource.includes('bottom-36'));
   assert.ok(widgetSource.includes('md:right-24'));
 });
+
+test('Deep Focus DND suppresses floating toasts and wires browser fullscreen lifecycle', async () => {
+  const source = await readFile(
+    new URL('../../src/features/ui/toast-dnd.ts', import.meta.url),
+    'utf8',
+  );
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const mod = { exports: {} };
+  new Function('module', 'exports', outputText)(mod, mod.exports);
+
+  const dndMod = mod.exports;
+  assert.deepEqual(dndMod.enterDndToastState(), {
+    dndActive: true,
+    suppressedCount: 0,
+    clearVisible: true,
+  });
+  assert.equal(dndMod.shouldSuppressToast(true), true);
+  assert.equal(dndMod.shouldSuppressToast(false), false);
+  assert.deepEqual(dndMod.exitDndToastState(), {
+    dndActive: false,
+    suppressedCount: 0,
+  });
+
+  const deepSource = await readFile(
+    new URL('../../src/features/workspace/DeepFocusStation.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(deepSource.includes('requestFullscreen'));
+  assert.ok(deepSource.includes('exitFullscreen'));
+  assert.ok(deepSource.includes('Không làm phiền: Bật'));
+  assert.ok(deepSource.includes('Mục tiêu hôm nay:'));
+  assert.ok(deepSource.includes('visibilitychange'));
+  assert.ok(deepSource.includes('FocusBreakGuide'));
+  assert.ok(deepSource.includes('Tự chuyển:'));
+});
+
+test('auto-cycle break calculation uses long break on every 4th cycle and 4-7-8 breathing steps progress smoothly', async () => {
+  const { computeBreakDurationMinutes, getBreathing478Step } = await loadStateModule();
+
+  assert.deepEqual(computeBreakDurationMinutes(0, 5, 15), { minutes: 5, isLongBreak: false });
+  assert.deepEqual(computeBreakDurationMinutes(1, 5, 15), { minutes: 5, isLongBreak: false });
+  assert.deepEqual(computeBreakDurationMinutes(3, 5, 15), { minutes: 5, isLongBreak: false });
+  assert.deepEqual(computeBreakDurationMinutes(4, 5, 15), { minutes: 15, isLongBreak: true });
+  assert.deepEqual(computeBreakDurationMinutes(8, 5, 20), { minutes: 20, isLongBreak: true });
+
+  const inhale = getBreathing478Step(0);
+  assert.equal(inhale.phase, 'inhale');
+  assert.equal(inhale.secondsLeftInPhase, 4);
+
+  const hold = getBreathing478Step(4);
+  assert.equal(hold.phase, 'hold');
+  assert.equal(hold.secondsLeftInPhase, 7);
+
+  const exhale = getBreathing478Step(11);
+  assert.equal(exhale.phase, 'exhale');
+  assert.equal(exhale.secondsLeftInPhase, 8);
+});

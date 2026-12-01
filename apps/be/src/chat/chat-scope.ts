@@ -13,7 +13,7 @@ export function quickScope(message: string, hasAttachments = false): 'REFUSE' | 
   if (/^(xin chao|chao( ban)?|hello|hi|cam on( ban)?|thanks)[!.?\s]*$/u.test(text) ||
       /^(ban (co the )?lam( duoc)? (gi|nhung gi)|ban (ho tro|giup duoc) gi)[?.!\s]*$/u.test(text) ||
       /^(ban co the lam gi)[?.!\s]*$/u.test(text)) return 'HELP';
-  const appIntent = /\b(cong viec|ghi chu|task|note|lich lam viec|lich trinh|viec hom nay|viec qua han|tep|file|anh|hinh anh|tai lieu|pdf)\b|\b(tao|them|sua|cap nhat|doi|chinh|xem|tim|liet ke|nhac|hoan thanh|luu|chuyen)\s+(viec|ghi chu)\b/u.test(text);
+  const appIntent = /\b(cong viec|ghi chu|task|note|lich lam viec|lich trinh|viec hom nay|viec qua han|xep lich|doi lich|lap lich|khung gio trong|khoang trong|tong ket tuan|tep|file|anh|hinh anh|tai lieu|pdf)\b|\b(tao|them|sua|cap nhat|doi|chinh|xem|tim|liet ke|nhac|hoan thanh|luu|chuyen|xep)\s+(viec|ghi chu|lich)\b/u.test(text);
   if (!appIntent && (
     /\b(thoi tiet|weather|tin tuc|news)\b/u.test(text) ||
     /ban (co )?biet toi( la ai)?( khong)?/u.test(text) ||

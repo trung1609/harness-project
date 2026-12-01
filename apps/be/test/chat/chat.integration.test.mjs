@@ -181,3 +181,53 @@ test('weekly review context tool succeeds with empty or range args and feeds pro
     await f.close();
   }
 });
+
+test('auto-schedule query with zero overdue tasks checks tools and replies clearly without REFUSAL', async () => {
+  let turn = 0;
+  const provider = {
+    async route() {
+      return {
+        decision: 'ALLOW',
+        request: 'Xếp các công việc quá hạn hoặc chưa xếp lịch vào khoảng trống từ 2026-11-30 đến 2026-12-06.',
+        hasOutside: false,
+        mode: 'WRITE',
+      };
+    },
+    async next() {
+      turn += 1;
+      if (turn === 1) {
+        return {
+          parts: [
+            { functionCall: { name: 'list_tasks', args: { overdue: true, page: 1 } } },
+            { functionCall: { name: 'get_free_slots', args: { dateFrom: '2026-11-30', dateTo: '2026-12-06', minMinutes: 30 } } },
+          ],
+          calls: [
+            { name: 'list_tasks', args: { overdue: true, page: 1 } },
+            { name: 'get_free_slots', args: { dateFrom: '2026-11-30', dateTo: '2026-12-06', minMinutes: 30 } },
+          ],
+          text: '',
+        };
+      }
+      return {
+        parts: [{ text: 'Hiện tại bạn không có công việc quá hạn nào cần xếp lại. Bạn vẫn còn nhiều khung giờ trống từ 07:00-22:00 trong tuần; hãy nêu tên một công việc cụ thể nếu muốn mình đề xuất đổi lịch.' }],
+        calls: [],
+        text: 'Hiện tại bạn không có công việc quá hạn nào cần xếp lại. Bạn vẫn còn nhiều khung giờ trống từ 07:00-22:00 trong tuần; hãy nêu tên một công việc cụ thể nếu muốn mình đề xuất đổi lịch.',
+      };
+    },
+    async review() {
+      return true;
+    },
+  };
+  const f = await fixture(provider);
+  try {
+    const { id } = await f.chat.createConversation(f.owner);
+    const reply = await f.chat.sendMessage(f.owner, id, {
+      message: 'Xếp các công việc quá hạn hoặc chưa xếp lịch vào khoảng trống từ 2026-11-30 đến 2026-12-06.',
+      clientMessageId: randomUUID(),
+    });
+    assert.equal(reply.kind, 'ANSWER');
+    assert.ok(reply.reply.includes('không có công việc quá hạn'));
+  } finally {
+    await f.close();
+  }
+});

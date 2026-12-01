@@ -192,6 +192,56 @@ export function tickTimerState(
   };
 }
 
+export function computeBreakDurationMinutes(
+  completedCycles: number,
+  shortBreakMinutes: number,
+  longBreakMinutes = 15,
+): { minutes: number; isLongBreak: boolean } {
+  const safeCycles = Math.max(0, Math.floor(completedCycles));
+  if (safeCycles > 0 && safeCycles % 4 === 0) {
+    return {
+      minutes: Math.max(1, Math.min(60, Math.round(longBreakMinutes))),
+      isLongBreak: true,
+    };
+  }
+  return {
+    minutes: Math.max(1, Math.min(60, Math.round(shortBreakMinutes))),
+    isLongBreak: false,
+  };
+}
+
+export function getBreathing478Step(elapsedSeconds: number): {
+  phase: 'inhale' | 'hold' | 'exhale';
+  label: string;
+  secondsLeftInPhase: number;
+  scale: number;
+} {
+  const safe = Math.max(0, Math.floor(elapsedSeconds)) % 19;
+  if (safe < 4) {
+    return {
+      phase: 'inhale',
+      label: 'Hít vào nhẹ bằng mũi',
+      secondsLeftInPhase: 4 - safe,
+      scale: 1.0 + ((safe + 1) / 4) * 0.35,
+    };
+  }
+  if (safe < 11) {
+    return {
+      phase: 'hold',
+      label: 'Nín thở thư giãn',
+      secondsLeftInPhase: 11 - safe,
+      scale: 1.35,
+    };
+  }
+  const exhaleStep = safe - 11;
+  return {
+    phase: 'exhale',
+    label: 'Thở ra chậm qua miệng',
+    secondsLeftInPhase: 19 - safe,
+    scale: 1.35 - ((exhaleStep + 1) / 8) * 0.35,
+  };
+}
+
 export function serializeTimerState(state: TimerRuntimeState): string {
   return JSON.stringify(state);
 }

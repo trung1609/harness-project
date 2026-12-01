@@ -1,22 +1,82 @@
-export type AmbientSoundMode = 'off' | 'white_noise' | 'light_rain';
+export type AmbientChannelKey =
+  | 'white_noise'
+  | 'light_rain'
+  | 'fireplace'
+  | 'ocean'
+  | 'cafe';
+
+export type AmbientSoundMode = 'off' | AmbientChannelKey | 'mixer';
+
+export type AmbientMixerLevels = Record<AmbientChannelKey, number>;
 
 export interface AmbientAudioPrefs {
   mode: AmbientSoundMode;
   volume: number;
   playDuringBreak: boolean;
+  mixer?: AmbientMixerLevels;
 }
 
 export const AMBIENT_PREFS_STORAGE_KEY = 'notebook_focus_audio_prefs';
+
+export const DEFAULT_MIXER_LEVELS: AmbientMixerLevels = {
+  white_noise: 0,
+  light_rain: 65,
+  fireplace: 45,
+  ocean: 0,
+  cafe: 0,
+};
 
 export const DEFAULT_AMBIENT_PREFS: AmbientAudioPrefs = {
   mode: 'off',
   volume: 35,
   playDuringBreak: true,
+  mixer: { ...DEFAULT_MIXER_LEVELS },
 };
+
+const ALL_CHANNELS: AmbientChannelKey[] = [
+  'white_noise',
+  'light_rain',
+  'fireplace',
+  'ocean',
+  'cafe',
+];
+
+const MODES_SET = new Set<AmbientSoundMode>([
+  'off',
+  ...ALL_CHANNELS,
+  'mixer',
+]);
 
 export function clampAmbientVolume(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_AMBIENT_PREFS.volume;
   return Math.min(100, Math.max(0, Math.round(value)));
+}
+
+export function sanitizeMixerLevels(
+  raw?: Partial<Record<AmbientChannelKey, unknown>> | null,
+): AmbientMixerLevels {
+  return {
+    white_noise:
+      typeof raw?.white_noise === 'number'
+        ? clampAmbientVolume(raw.white_noise)
+        : DEFAULT_MIXER_LEVELS.white_noise,
+    light_rain:
+      typeof raw?.light_rain === 'number'
+        ? clampAmbientVolume(raw.light_rain)
+        : DEFAULT_MIXER_LEVELS.light_rain,
+    fireplace:
+      typeof raw?.fireplace === 'number'
+        ? clampAmbientVolume(raw.fireplace)
+        : DEFAULT_MIXER_LEVELS.fireplace,
+    ocean:
+      typeof raw?.ocean === 'number'
+        ? clampAmbientVolume(raw.ocean)
+        : DEFAULT_MIXER_LEVELS.ocean,
+    cafe:
+      typeof raw?.cafe === 'number'
+        ? clampAmbientVolume(raw.cafe)
+        : DEFAULT_MIXER_LEVELS.cafe,
+  };
 }
 
 export function loadAmbientAudioPrefs(): AmbientAudioPrefs {
@@ -26,9 +86,7 @@ export function loadAmbientAudioPrefs(): AmbientAudioPrefs {
     if (!raw) return { ...DEFAULT_AMBIENT_PREFS };
     const parsed = JSON.parse(raw) as Partial<AmbientAudioPrefs>;
     const mode: AmbientSoundMode =
-      parsed.mode === 'white_noise' || parsed.mode === 'light_rain'
-        ? parsed.mode
-        : 'off';
+      parsed.mode && MODES_SET.has(parsed.mode) ? parsed.mode : 'off';
     return {
       mode,
       volume:
@@ -39,6 +97,7 @@ export function loadAmbientAudioPrefs(): AmbientAudioPrefs {
         typeof parsed.playDuringBreak === 'boolean'
           ? parsed.playDuringBreak
           : DEFAULT_AMBIENT_PREFS.playDuringBreak,
+      mixer: sanitizeMixerLevels(parsed.mixer),
     };
   } catch {
     return { ...DEFAULT_AMBIENT_PREFS };
@@ -54,11 +113,21 @@ export function saveAmbientAudioPrefs(prefs: AmbientAudioPrefs): void {
         mode: prefs.mode,
         volume: clampAmbientVolume(prefs.volume),
         playDuringBreak: Boolean(prefs.playDuringBreak),
+        mixer: sanitizeMixerLevels(prefs.mixer),
       }),
     );
   } catch {
     // Ignore quota/storage errors in private browsing.
   }
+}
+
+export function toServerAmbientSound(
+  mode: AmbientSoundMode,
+): 'off' | 'white_noise' | 'light_rain' {
+  if (mode === 'off' || mode === 'white_noise' || mode === 'light_rain') {
+    return mode;
+  }
+  return 'light_rain';
 }
 
 export interface AudioTimerHost {
@@ -83,19 +152,21 @@ function defaultCreateAudioContext(): AudioContext | null {
 }
 
 /**
- * Pure Web Audio API synthesizer for continuous white noise and dual-layer light rain.
+ * Pure Web Audio API synthesizer supporting solo presets and multi-channel mixer beds.
  */
 export class AmbientAudioEngine {
   private ctx: AudioContext | null = null;
   private ownsContext = false;
   private masterGain: GainNode | null = null;
+  private channelGains = new Map<AmbientChannelKey, GainNode>();
   private activeMode: AmbientSoundMode = 'off';
+  private activeGraphSignature = '';
   private activeVolume = 35;
   private ducked = false;
-  private dropletTimer: number | null = null;
+  private intervalTimers = new Set<number>();
   private duckTimer: number | null = null;
   private stopFadeTimer: number | null = null;
-  private cleanupGraph: (() => void) | null = null;
+  private cleanupCallbacks: Array<() => void> = [];
 
   constructor(
     private readonly contextFactory: () => AudioContext | null = defaultCreateAudioContext,
@@ -111,17 +182,28 @@ export class AmbientAudioEngine {
   }
 
   /**
-   * Applies target mode and volume cleanly with fade-in/fade-out transitions.
+   * Applies target mode/mixer channels and master volume cleanly with smooth transitions.
    */
   async sync(options: {
     mode: AmbientSoundMode;
     volume: number;
     enabled: boolean;
+    mixer?: Partial<Record<AmbientChannelKey, number>>;
   }): Promise<void> {
     const targetVolume = clampAmbientVolume(options.volume);
     this.activeVolume = targetVolume;
 
-    if (!options.enabled || options.mode === 'off' || targetVolume <= 0) {
+    const resolvedChannels = this.resolveActiveChannels(
+      options.mode,
+      options.mixer,
+    );
+
+    if (
+      !options.enabled ||
+      options.mode === 'off' ||
+      targetVolume <= 0 ||
+      resolvedChannels.length === 0
+    ) {
       await this.stop();
       return;
     }
@@ -142,10 +224,20 @@ export class AmbientAudioEngine {
       }
     }
 
-    if (this.activeMode !== options.mode || !this.masterGain) {
+    const signature = resolvedChannels.map(([key]) => key).sort().join('+');
+    if (this.activeGraphSignature !== signature || !this.masterGain) {
       this.teardownGraph();
-      this.buildGraph(ctx, options.mode);
-      this.activeMode = options.mode;
+      this.buildGraph(ctx, resolvedChannels.map(([key]) => key));
+      this.activeGraphSignature = signature;
+    }
+
+    this.activeMode = options.mode;
+
+    for (const [channel, level] of resolvedChannels) {
+      const chGain = this.channelGains.get(channel);
+      if (chGain) {
+        chGain.gain.value = Math.min(1, Math.max(0.05, level / 100));
+      }
     }
 
     this.applyGain(ctx, this.targetGainValue());
@@ -171,7 +263,7 @@ export class AmbientAudioEngine {
   }
 
   async stop(): Promise<void> {
-    if (this.activeMode === 'off' && !this.cleanupGraph) return;
+    if (this.activeMode === 'off' && this.cleanupCallbacks.length === 0) return;
     this.activeMode = 'off';
     if (this.ctx && this.masterGain) {
       this.applyGain(this.ctx, 0.0001, 0.25);
@@ -204,6 +296,21 @@ export class AmbientAudioEngine {
     this.ctx = null;
   }
 
+  private resolveActiveChannels(
+    mode: AmbientSoundMode,
+    mixer?: Partial<Record<AmbientChannelKey, number>>,
+  ): Array<[AmbientChannelKey, number]> {
+    if (mode === 'off') return [];
+    if (mode !== 'mixer') {
+      return [[mode, 100]];
+    }
+    const levels = sanitizeMixerLevels(mixer);
+    return ALL_CHANNELS.filter((ch) => levels[ch] > 0).map((ch) => [
+      ch,
+      levels[ch],
+    ]);
+  }
+
   private ensureContext(): AudioContext | null {
     if (this.ctx && this.ctx.state !== 'closed') {
       return this.ctx;
@@ -216,7 +323,6 @@ export class AmbientAudioEngine {
   }
 
   private targetGainValue(): number {
-    // Keep perceptual loudness comfortable (max master gain ~0.28 for noise beds).
     const normalized = Math.pow(this.activeVolume / 100, 1.35) * 0.28;
     return this.ducked ? normalized * 0.2 : normalized;
   }
@@ -238,27 +344,30 @@ export class AmbientAudioEngine {
     }
   }
 
-  private buildGraph(ctx: AudioContext, mode: Exclude<AmbientSoundMode, 'off'>): void {
-    const masterGain = ctx.createGain();
-    masterGain.gain.value = 0.0001;
-    masterGain.connect(ctx.destination);
-    this.masterGain = masterGain;
-
+  private createNoiseBuffer(
+    ctx: AudioContext,
+    kind: 'white_soft' | 'pink' | 'brown',
+  ): AudioBuffer {
     const sampleRate = ctx.sampleRate || 44100;
     const length = sampleRate * 4;
     const buffer = ctx.createBuffer(2, length, sampleRate);
     for (let ch = 0; ch < 2; ch += 1) {
       const data = buffer.getChannelData(ch);
-      if (mode === 'white_noise') {
-        // Slightly softened white noise to avoid harsh high-frequency fatigue.
+      if (kind === 'white_soft') {
         let prev = 0;
         for (let i = 0; i < length; i += 1) {
           const white = Math.random() * 2 - 1;
           prev = prev * 0.18 + white * 0.82;
           data[i] = prev * 0.55;
         }
+      } else if (kind === 'brown') {
+        let lastOut = 0;
+        for (let i = 0; i < length; i += 1) {
+          const white = Math.random() * 2 - 1;
+          lastOut = (lastOut + 0.02 * white) / 1.02;
+          data[i] = lastOut * 2.1;
+        }
       } else {
-        // Pink-tinted bed for light rain wash.
         let b0 = 0;
         let b1 = 0;
         let b2 = 0;
@@ -271,34 +380,67 @@ export class AmbientAudioEngine {
         }
       }
     }
+    return buffer;
+  }
 
+  private buildGraph(ctx: AudioContext, channels: AmbientChannelKey[]): void {
+    const masterGain = ctx.createGain();
+    masterGain.gain.value = 0.0001;
+    masterGain.connect(ctx.destination);
+    this.masterGain = masterGain;
+    this.cleanupCallbacks.push(() => masterGain.disconnect());
+
+    for (const ch of channels) {
+      const chGain = ctx.createGain();
+      chGain.gain.value = 1;
+      chGain.connect(masterGain);
+      this.channelGains.set(ch, chGain);
+      this.cleanupCallbacks.push(() => chGain.disconnect());
+
+      if (ch === 'white_noise') {
+        this.buildWhiteNoiseChannel(ctx, chGain);
+      } else if (ch === 'light_rain') {
+        this.buildLightRainChannel(ctx, chGain);
+      } else if (ch === 'fireplace') {
+        this.buildFireplaceChannel(ctx, chGain);
+      } else if (ch === 'ocean') {
+        this.buildOceanChannel(ctx, chGain);
+      } else if (ch === 'cafe') {
+        this.buildCafeChannel(ctx, chGain);
+      }
+    }
+  }
+
+  private buildWhiteNoiseChannel(ctx: AudioContext, dest: GainNode): void {
     const source = ctx.createBufferSource();
-    source.buffer = buffer;
+    source.buffer = this.createNoiseBuffer(ctx, 'white_soft');
     source.loop = true;
 
-    if (mode === 'white_noise') {
-      const lowpass = ctx.createBiquadFilter();
-      lowpass.type = 'lowpass';
-      lowpass.frequency.value = 4200;
-      lowpass.Q.value = 0.5;
-      source.connect(lowpass);
-      lowpass.connect(masterGain);
-      source.start();
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 4200;
+    lowpass.Q.value = 0.5;
+    source.connect(lowpass);
+    lowpass.connect(dest);
+    source.start();
 
-      this.cleanupGraph = () => {
-        try {
-          source.stop();
-        } catch {
-          // Ignore already-stopped source.
-        }
-        source.disconnect();
-        lowpass.disconnect();
-        masterGain.disconnect();
-      };
-      return;
-    }
+    this.cleanupCallbacks.push(() => {
+      try {
+        source.stop();
+      } catch {
+        // Ignore already-stopped source.
+      }
+      source.disconnect();
+      lowpass.disconnect();
+    });
+  }
 
-    // Light rain: filtered steady rain wash + slow breeze LFO + sparse stereo micro-droplets.
+  private buildLightRainChannel(ctx: AudioContext, dest: GainNode): void {
+    const sampleRate = ctx.sampleRate || 44100;
+    const source = ctx.createBufferSource();
+    source.buffer = this.createNoiseBuffer(ctx, 'pink');
+    source.loop = true;
+
     const highpass = ctx.createBiquadFilter();
     highpass.type = 'highpass';
     highpass.frequency.value = 240;
@@ -322,11 +464,10 @@ export class AmbientAudioEngine {
     source.connect(highpass);
     highpass.connect(lowpass);
     lowpass.connect(bedGain);
-    bedGain.connect(masterGain);
+    bedGain.connect(dest);
     source.start();
     lfo.start();
 
-    // Short reusable droplet impulse buffer (45ms).
     const dropLen = Math.max(256, Math.floor(sampleRate * 0.045));
     const dropBuf = ctx.createBuffer(1, dropLen, sampleRate);
     const dropData = dropBuf.getChannelData(0);
@@ -335,8 +476,8 @@ export class AmbientAudioEngine {
       dropData[i] = (Math.random() * 2 - 1) * env;
     }
 
-    this.dropletTimer = this.timers.setInterval(() => {
-      if (!this.ctx || !this.masterGain || this.activeMode !== 'light_rain') return;
+    const timerId = this.timers.setInterval(() => {
+      if (!this.ctx || !this.masterGain || this.activeMode === 'off') return;
       if (Math.random() > 0.62) return;
       const now = this.ctx.currentTime;
       const dropSource = this.ctx.createBufferSource();
@@ -358,28 +499,27 @@ export class AmbientAudioEngine {
         const panner = this.ctx.createStereoPanner();
         panner.pan.value = Math.random() * 1.6 - 0.8;
         dropGain.connect(panner);
-        panner.connect(this.masterGain);
+        panner.connect(dest);
       } else {
-        dropGain.connect(this.masterGain);
+        dropGain.connect(dest);
       }
       dropSource.start(now);
       dropSource.stop(now + 0.05);
     }, 170);
+    this.intervalTimers.add(timerId);
 
-    this.cleanupGraph = () => {
-      if (this.dropletTimer !== null) {
-        this.timers.clearInterval(this.dropletTimer);
-        this.dropletTimer = null;
-      }
+    this.cleanupCallbacks.push(() => {
+      this.timers.clearInterval(timerId);
+      this.intervalTimers.delete(timerId);
       try {
         source.stop();
       } catch {
-        // Ignore already-stopped source.
+        // Ignore stopped source.
       }
       try {
         lfo.stop();
       } catch {
-        // Ignore already-stopped oscillator.
+        // Ignore stopped oscillator.
       }
       source.disconnect();
       lfo.disconnect();
@@ -387,15 +527,201 @@ export class AmbientAudioEngine {
       highpass.disconnect();
       lowpass.disconnect();
       bedGain.disconnect();
-      masterGain.disconnect();
-    };
+    });
+  }
+
+  private buildFireplaceChannel(ctx: AudioContext, dest: GainNode): void {
+    const sampleRate = ctx.sampleRate || 44100;
+    const source = ctx.createBufferSource();
+    source.buffer = this.createNoiseBuffer(ctx, 'brown');
+    source.loop = true;
+
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 420;
+    lowpass.Q.value = 0.6;
+
+    const warmGain = ctx.createGain();
+    warmGain.gain.value = 0.95;
+
+    source.connect(lowpass);
+    lowpass.connect(warmGain);
+    warmGain.connect(dest);
+    source.start();
+
+    const crackleLen = Math.max(256, Math.floor(sampleRate * 0.03));
+    const crackleBuf = ctx.createBuffer(1, crackleLen, sampleRate);
+    const crackleData = crackleBuf.getChannelData(0);
+    for (let i = 0; i < crackleLen; i += 1) {
+      const env = Math.pow(1 - i / crackleLen, 3.2);
+      crackleData[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const timerId = this.timers.setInterval(() => {
+      if (!this.ctx || !this.masterGain || this.activeMode === 'off') return;
+      if (Math.random() > 0.55) return;
+      const now = this.ctx.currentTime;
+      const crackleSource = this.ctx.createBufferSource();
+      crackleSource.buffer = crackleBuf;
+
+      const bandpass = this.ctx.createBiquadFilter();
+      bandpass.type = 'bandpass';
+      bandpass.frequency.value = 1400 + Math.random() * 2200;
+      bandpass.Q.value = 2.1;
+
+      const popGain = this.ctx.createGain();
+      popGain.gain.setValueAtTime(0.06 + Math.random() * 0.11, now);
+      popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
+
+      crackleSource.connect(bandpass);
+      bandpass.connect(popGain);
+      popGain.connect(dest);
+      crackleSource.start(now);
+      crackleSource.stop(now + 0.035);
+    }, 240);
+    this.intervalTimers.add(timerId);
+
+    this.cleanupCallbacks.push(() => {
+      this.timers.clearInterval(timerId);
+      this.intervalTimers.delete(timerId);
+      try {
+        source.stop();
+      } catch {
+        // Ignore stopped source.
+      }
+      source.disconnect();
+      lowpass.disconnect();
+      warmGain.disconnect();
+    });
+  }
+
+  private buildOceanChannel(ctx: AudioContext, dest: GainNode): void {
+    const source = ctx.createBufferSource();
+    source.buffer = this.createNoiseBuffer(ctx, 'pink');
+    source.loop = true;
+
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 620;
+    lowpass.Q.value = 0.5;
+
+    const surfGain = ctx.createGain();
+    surfGain.gain.value = 0.65;
+
+    const waveLfo = ctx.createOscillator();
+    waveLfo.type = 'sine';
+    waveLfo.frequency.value = 0.09;
+
+    const gainDepth = ctx.createGain();
+    gainDepth.gain.value = 0.35;
+    waveLfo.connect(gainDepth);
+    gainDepth.connect(surfGain.gain);
+
+    const filterDepth = ctx.createGain();
+    filterDepth.gain.value = 340;
+    waveLfo.connect(filterDepth);
+    filterDepth.connect(lowpass.frequency);
+
+    source.connect(lowpass);
+    lowpass.connect(surfGain);
+    surfGain.connect(dest);
+    source.start();
+    waveLfo.start();
+
+    this.cleanupCallbacks.push(() => {
+      try {
+        source.stop();
+      } catch {
+        // Ignore stopped source.
+      }
+      try {
+        waveLfo.stop();
+      } catch {
+        // Ignore stopped oscillator.
+      }
+      source.disconnect();
+      waveLfo.disconnect();
+      gainDepth.disconnect();
+      filterDepth.disconnect();
+      lowpass.disconnect();
+      surfGain.disconnect();
+    });
+  }
+
+  private buildCafeChannel(ctx: AudioContext, dest: GainNode): void {
+    const sampleRate = ctx.sampleRate || 44100;
+    const source = ctx.createBufferSource();
+    source.buffer = this.createNoiseBuffer(ctx, 'pink');
+    source.loop = true;
+
+    const highpass = ctx.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.value = 280;
+
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 1200;
+    lowpass.Q.value = 0.8;
+
+    const roomGain = ctx.createGain();
+    roomGain.gain.value = 0.72;
+
+    source.connect(highpass);
+    highpass.connect(lowpass);
+    lowpass.connect(roomGain);
+    roomGain.connect(dest);
+    source.start();
+
+    // Subtle occasional distant ceramic chime.
+    const clinkLen = Math.max(256, Math.floor(sampleRate * 0.08));
+    const clinkBuf = ctx.createBuffer(1, clinkLen, sampleRate);
+    const clinkData = clinkBuf.getChannelData(0);
+    for (let i = 0; i < clinkLen; i += 1) {
+      const t = i / sampleRate;
+      const env = Math.exp(-t * 36);
+      clinkData[i] =
+        (Math.sin(2 * Math.PI * 2450 * t) + 0.5 * Math.sin(2 * Math.PI * 3850 * t)) *
+        env *
+        0.15;
+    }
+
+    const timerId = this.timers.setInterval(() => {
+      if (!this.ctx || !this.masterGain || this.activeMode === 'off') return;
+      if (Math.random() > 0.25) return;
+      const now = this.ctx.currentTime;
+      const clinkSource = this.ctx.createBufferSource();
+      clinkSource.buffer = clinkBuf;
+      const clinkGain = this.ctx.createGain();
+      clinkGain.gain.value = 0.08;
+      clinkSource.connect(clinkGain);
+      clinkGain.connect(dest);
+      clinkSource.start(now);
+      clinkSource.stop(now + 0.085);
+    }, 950);
+    this.intervalTimers.add(timerId);
+
+    this.cleanupCallbacks.push(() => {
+      this.timers.clearInterval(timerId);
+      this.intervalTimers.delete(timerId);
+      try {
+        source.stop();
+      } catch {
+        // Ignore stopped source.
+      }
+      source.disconnect();
+      highpass.disconnect();
+      lowpass.disconnect();
+      roomGain.disconnect();
+    });
   }
 
   private teardownGraph(): void {
-    if (this.cleanupGraph) {
-      this.cleanupGraph();
-      this.cleanupGraph = null;
+    for (const cleanup of this.cleanupCallbacks) {
+      cleanup();
     }
+    this.cleanupCallbacks = [];
+    this.channelGains.clear();
     this.masterGain = null;
+    this.activeGraphSignature = '';
   }
 }

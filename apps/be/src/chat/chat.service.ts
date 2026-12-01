@@ -75,7 +75,10 @@ export class ChatService {
     // A refused turn is not allowed to supply business context to a later turn.
     const history=this.conversations.relevantHistory(conversation.messages);
     const route=await this.provider.route(message,history,signal,attachments.metas);
-    if(route.decision==='REFUSE')return plain('REFUSAL',REFUSAL);
+    if(route.decision==='REFUSE') {
+      console.warn(JSON.stringify({event:'chat.route_refuse',hasAttachments}));
+      return plain('REFUSAL',REFUSAL);
+    }
     if(route.decision!=='ALLOW') {
       console.warn(JSON.stringify({event:'chat.route_clarify',decision:route.decision,hasAttachments}));
       return plain('CLARIFICATION',CLARIFICATION);
@@ -102,7 +105,10 @@ export class ChatService {
       const turn=await this.provider.next(contents,allowedTools,signal);
       if(!turn.calls.length) {
         if(!turn.text||turn.text.length>12_000)return plain('CLARIFICATION',CLARIFICATION);
-        if(!await this.provider.review(route.request,turn.text,JSON.stringify(facts),signal))return plain('REFUSAL',REFUSAL);
+        if(!await this.provider.review(route.request,turn.text,JSON.stringify(facts),signal)) {
+          console.warn(JSON.stringify({event:'chat.review_rejected',routeMode:route.mode,factsCount:facts.length}));
+          return plain('REFUSAL',REFUSAL);
+        }
         const reply:ChatReply={kind:'ANSWER',reply:turn.text+(route.hasOutside?'\n\nPhần câu hỏi ngoài phạm vi ứng dụng mình không hỗ trợ.':''),sources:[...sources.values()]};
         if(proposal) {
           try {reply.action=await this.actions.propose(owner,conversation.id,proposal.kind,proposal.args);}

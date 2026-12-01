@@ -188,3 +188,60 @@ test('P10-4: AmbientAudioEngine switches white_noise and light_rain, ducks on al
   assert.equal(stats.oscillatorsStopped, 1);
   assert.equal(stats.closed, 1);
 });
+
+test('AmbientAudioEngine blends multi-channel mixer (rain + fireplace + ocean + cafe) and cleans up cleanly', async () => {
+  const { AmbientAudioEngine, toServerAmbientSound } = await loadAmbientAudioModule();
+  const { ctx, stats } = createFakeAudioContext();
+  const intervals = new Map();
+  const timeouts = new Map();
+  let nextId = 1;
+
+  const timerHost = {
+    setInterval(cb) {
+      const id = nextId++;
+      intervals.set(id, cb);
+      return id;
+    },
+    clearInterval(id) {
+      intervals.delete(id);
+    },
+    setTimeout(cb) {
+      const id = nextId++;
+      timeouts.set(id, cb);
+      return id;
+    },
+    clearTimeout(id) {
+      timeouts.delete(id);
+    },
+  };
+
+  assert.equal(toServerAmbientSound('fireplace'), 'light_rain');
+  assert.equal(toServerAmbientSound('mixer'), 'light_rain');
+  assert.equal(toServerAmbientSound('white_noise'), 'white_noise');
+
+  const engine = new AmbientAudioEngine(() => ctx, timerHost);
+  await engine.sync({
+    mode: 'mixer',
+    volume: 55,
+    enabled: true,
+    mixer: {
+      white_noise: 0,
+      light_rain: 60,
+      fireplace: 45,
+      ocean: 35,
+      cafe: 25,
+    },
+  });
+
+  assert.equal(engine.mode, 'mixer');
+  assert.equal(engine.isPlaying, true);
+  assert.equal(stats.sourcesStarted, 4);
+  assert.equal(stats.oscillatorsStarted, 2); // rain breeze LFO + ocean wave LFO
+  assert.equal(intervals.size, 3); // rain droplets + fireplace crackles + cafe clinks
+
+  engine.dispose();
+  assert.equal(engine.isPlaying, false);
+  assert.equal(intervals.size, 0);
+  assert.equal(stats.sourcesStopped, 4);
+  assert.equal(stats.oscillatorsStopped, 2);
+});
