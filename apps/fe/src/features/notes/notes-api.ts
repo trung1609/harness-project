@@ -104,6 +104,12 @@ export function createNotesApiClient(
         method: 'DELETE',
       });
     },
+    permanentlyDeleteAllArchivedNotes() {
+      return apiFetch<{ deletedCount: number }>('/notes/archived/permanent', {
+        ...baseOptions,
+        method: 'DELETE',
+      });
+    },
     listLinkedTasks(noteId: string, page = 1, pageSize = 20) {
       return apiFetch<PaginatedResponse<TaskItem>>(
         `/notes/${encodeURIComponent(noteId)}/tasks?page=${page}&pageSize=${pageSize}`,

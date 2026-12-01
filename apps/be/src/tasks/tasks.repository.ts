@@ -319,6 +319,15 @@ export class TasksRepository {
     return (result.rowCount ?? 0) > 0;
   }
 
+  async permanentlyDeleteAllArchivedOwned(ownerId: string): Promise<number> {
+    const result = await this.pool.query(
+      `DELETE FROM tasks
+       WHERE owner_id = $1 AND deleted_at IS NOT NULL`,
+      [ownerId],
+    );
+    return result.rowCount ?? 0;
+  }
+
   async purgeExpiredArchived(cutoff: Date): Promise<number> {
     const result = await this.pool.query(
       `DELETE FROM tasks

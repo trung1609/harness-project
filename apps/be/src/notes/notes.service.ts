@@ -181,6 +181,13 @@ export class NotesService {
     }
   }
 
+  async permanentlyDeleteAllArchivedNotes(
+    ownerId: string,
+  ): Promise<{ deletedCount: number }> {
+    const deletedCount = await this.notes.permanentlyDeleteAllArchivedOwned(ownerId);
+    return { deletedCount };
+  }
+
   async purgeExpiredNotes(now: Date = new Date()): Promise<number> {
     const cutoff = new Date(now.getTime() - ARCHIVE_RETENTION_MS);
     return this.notes.purgeExpiredArchived(cutoff);

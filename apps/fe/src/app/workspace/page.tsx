@@ -119,7 +119,9 @@ type DeleteConfirmTarget =
   | { kind: 'task_permanent'; id: string; label: string }
   | { kind: 'series_except_week'; seriesId: string; label: string }
   | { kind: 'note'; id: string; label: string }
-  | { kind: 'note_permanent'; id: string; label: string };
+  | { kind: 'note_permanent'; id: string; label: string }
+  | { kind: 'notes_archived_all'; count: number }
+  | { kind: 'tasks_archived_all'; count: number };
 
 function remainingArchiveDays(deletedAt?: string | null): number {
   if (!deletedAt) return 30;
@@ -765,11 +767,25 @@ function WorkspaceContent() {
         setDeleteTarget(null);
         toast.success('Đã chuyển ghi chú vào Kho lưu trữ (tự xóa sau 30 ngày).');
         return;
-      } else {
+      } else if (deleteTarget.kind === 'note_permanent') {
         await notesApi.permanentlyDeleteNote(deleteTarget.id);
         await loadArchivedNotes(archivedPage, archivedPageSize);
         setDeleteTarget(null);
         toast.success('Đã xóa vĩnh viễn ghi chú.');
+        return;
+      } else if (deleteTarget.kind === 'notes_archived_all') {
+        const res = await notesApi.permanentlyDeleteAllArchivedNotes();
+        setArchivedPage(1);
+        await loadArchivedNotes(1, archivedPageSize);
+        setDeleteTarget(null);
+        toast.success(`Đã xóa vĩnh viễn ${res.deletedCount} ghi chú trong kho lưu trữ.`);
+        return;
+      } else if (deleteTarget.kind === 'tasks_archived_all') {
+        const res = await tasksApi.permanentlyDeleteAllArchivedTasks();
+        setArchivedPage(1);
+        await loadArchivedTasks(1, archivedPageSize);
+        setDeleteTarget(null);
+        toast.success(`Đã xóa vĩnh viễn ${res.deletedCount} công việc trong kho lưu trữ.`);
         return;
       }
       setDeleteTarget(null);
@@ -2358,7 +2374,22 @@ function WorkspaceContent() {
                   Ghi chú đã xóa sẽ được giữ tại đây 30 ngày trước khi tự động xóa vĩnh viễn.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {archivedList.totalItems > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDeleteTarget({
+                        kind: 'notes_archived_all',
+                        count: archivedList.totalItems,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-[var(--surface-card)] px-3 py-1.5 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-800 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Xóa tất cả ghi chú
+                  </button>
+                )}
                 <select
                   aria-label="Số ghi chú lưu trữ mỗi trang"
                   value={archivedPageSize}
@@ -2469,6 +2500,21 @@ function WorkspaceContent() {
                   Công việc đã xóa được lưu giữ 30 ngày để bạn khôi phục khi cần.
                 </p>
               </div>
+              {archivedTasksList.totalItems > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDeleteTarget({
+                      kind: 'tasks_archived_all',
+                      count: archivedTasksList.totalItems,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-[var(--surface-card)] px-3 py-1.5 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-800 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Xóa tất cả công việc
+                </button>
+              )}
             </div>
 
             {archivedTasksList.items.length === 0 ? (
@@ -3114,6 +3160,16 @@ function WorkspaceContent() {
                 <>
                   Mục <strong>{deleteTarget.label}</strong> sẽ được chuyển vào{' '}
                   <strong>Kho lưu trữ</strong> và tự động xóa vĩnh viễn sau 30 ngày.
+                </>
+              ) : deleteTarget.kind === 'notes_archived_all' ? (
+                <>
+                  Bạn có chắc chắn muốn xóa vĩnh viễn tất cả{' '}
+                  <strong>{deleteTarget.count} ghi chú</strong> trong Kho lưu trữ? Thao tác này không thể hoàn tác.
+                </>
+              ) : deleteTarget.kind === 'tasks_archived_all' ? (
+                <>
+                  Bạn có chắc chắn muốn xóa vĩnh viễn tất cả{' '}
+                  <strong>{deleteTarget.count} công việc</strong> trong Kho lưu trữ? Thao tác này không thể hoàn tác.
                 </>
               ) : (
                 <>

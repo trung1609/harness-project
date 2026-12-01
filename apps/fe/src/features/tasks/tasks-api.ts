@@ -220,6 +220,12 @@ export function createTasksApiClient(
         method: 'DELETE',
       });
     },
+    permanentlyDeleteAllArchivedTasks() {
+      return apiFetch<{ deletedCount: number }>('/tasks/archived/permanent', {
+        ...baseOptions,
+        method: 'DELETE',
+      });
+    },
     createSubtask(taskId: string, title: string) {
       return apiFetch<TaskSubtaskItem>(
         `/tasks/${encodeURIComponent(taskId)}/subtasks`,

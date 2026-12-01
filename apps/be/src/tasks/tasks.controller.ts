@@ -174,6 +174,14 @@ export class TasksController {
     }
   }
 
+  @Delete('archived/permanent')
+  @HttpCode(HttpStatus.OK)
+  async permanentlyDeleteAllArchived(@Req() req: AuthenticatedRequest) {
+    return this.tasksService.permanentlyDeleteAllArchivedTasks(
+      req.auth!.account.id,
+    );
+  }
+
   @Get(':taskId')
   async getOne(
     @Req() req: AuthenticatedRequest,

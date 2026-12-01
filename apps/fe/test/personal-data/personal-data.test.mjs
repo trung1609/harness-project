@@ -83,7 +83,7 @@ test('AC-01–03, AC-05–11, AC-16, AC-18: timetable week, status labels, serie
         tasks: [],
       });
     }
-    if (url.includes('/deletions')) {
+    if (url.includes('/deletions') || url.includes('/archived/permanent')) {
       return jsonRes(200, { deletedCount: 3 });
     }
     if (url.includes('/notes')) {
@@ -147,4 +147,15 @@ test('AC-01–03, AC-05–11, AC-16, AC-18: timetable week, status labels, serie
   const stats = helpersMod.computeNoteStats('<p>Một hai ba bốn năm</p>');
   assert.equal(stats.words, 5);
   assert.equal(stats.readingMinutes, 1);
+
+  // 6. Bulk permanent deletion clients for archived notes and archived tasks
+  const purgeNotes = await notesApi.permanentlyDeleteAllArchivedNotes();
+  assert.equal(purgeNotes.deletedCount, 3);
+  const purgeNotesCall = calls.find((c) => c.url.endsWith('/notes/archived/permanent'));
+  assert.equal(purgeNotesCall.method, 'DELETE');
+
+  const purgeTasks = await tasksApi.permanentlyDeleteAllArchivedTasks();
+  assert.equal(purgeTasks.deletedCount, 3);
+  const purgeTasksCall = calls.find((c) => c.url.endsWith('/tasks/archived/permanent'));
+  assert.equal(purgeTasksCall.method, 'DELETE');
 });
