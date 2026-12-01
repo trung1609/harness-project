@@ -10,7 +10,502 @@
       "url": "/api/v1"
     }
   ],
+  "tags": [
+    {
+      "name": "Chat",
+      "description": "Owned conversations and explicitly confirmed task actions."
+    }
+  ],
   "paths": {
+    "/chat/conversations": {
+      "post": {
+        "operationId": "createChatConversation",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Create a chat conversation",
+        "description": "Starts a fresh owner-scoped conversation. Writes require the CSRF cookie and its matching header.",
+        "security": [
+          {
+            "AccessCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Conversation created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ChatBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ChatUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChatForbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/ChatPayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChatRateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ChatDisabled"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatEmptyBody"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat/conversations/{conversationId}": {
+      "parameters": [
+        {
+          "name": "conversationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getChatConversation",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Read an owned chat conversation",
+        "description": "Returns bounded message history and the latest retained action, if present.",
+        "security": [
+          {
+            "AccessCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Conversation history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatConversation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ChatBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ChatUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChatForbidden"
+          },
+          "404": {
+            "description": "No owned conversation with this ID, or the conversation has expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "CHAT_NOT_FOUND",
+                  "message": "The conversation was not found.",
+                  "requestId": "example-request"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ChatDisabled"
+          }
+        }
+      }
+    },
+    "/chat/conversations/{conversationId}/messages": {
+      "parameters": [
+        {
+          "name": "conversationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "sendChatMessage",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Send a message to an owned chat conversation",
+        "description": "Can answer from the current account's tasks and notes. An out-of-scope request returns a refusal with no sources or proposed action. Reuse the same clientMessageId and message to replay a completed turn. An action preview requires a separate confirmation request to change a task.",
+        "security": [
+          {
+            "AccessCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatMessageInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Chat reply",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ChatBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ChatUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChatForbidden"
+          },
+          "404": {
+            "description": "No owned conversation with this ID, or the conversation has expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "CHAT_NOT_FOUND",
+                  "message": "The conversation was not found.",
+                  "requestId": "example-request"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CHAT_BUSY for a conversation with a turn in flight. CHAT_MESSAGE_CONFLICT if a clientMessageId is reused with different content.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "reusedMessageId": {
+                    "value": {
+                      "code": "CHAT_MESSAGE_CONFLICT",
+                      "message": "This message ID has already been used with different content.",
+                      "requestId": "example-request"
+                    }
+                  },
+                  "busyConversation": {
+                    "value": {
+                      "code": "CHAT_BUSY",
+                      "message": "A previous message is still being processed.",
+                      "requestId": "example-request"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/ChatPayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChatRateLimited"
+          },
+          "503": {
+            "description": "CHAT_DISABLED when chat is disabled. CHAT_NOT_CONFIGURED when the provider is unconfigured. CHAT_PROVIDER_UNAVAILABLE for a provider failure, deadline, or unusable provider response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "disabled": {
+                    "value": {
+                      "code": "CHAT_DISABLED",
+                      "message": "Chat is currently disabled.",
+                      "requestId": "example-request"
+                    }
+                  },
+                  "unconfigured": {
+                    "value": {
+                      "code": "CHAT_NOT_CONFIGURED",
+                      "message": "The provider is not configured.",
+                      "requestId": "example-request"
+                    }
+                  },
+                  "providerFailure": {
+                    "value": {
+                      "code": "CHAT_PROVIDER_UNAVAILABLE",
+                      "message": "The chat provider is temporarily unavailable.",
+                      "requestId": "example-request"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat/actions/{actionId}/confirm": {
+      "parameters": [
+        {
+          "name": "actionId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "confirmChatAction",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Confirm an owned task action",
+        "description": "Executes a stored task preview. Repeating a successful confirmation returns the same recorded result.",
+        "security": [
+          {
+            "AccessCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatEmptyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Action executed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatConfirmResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ChatBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ChatUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChatForbidden"
+          },
+          "404": {
+            "description": "No owned action with this ID, or the action is no longer retained.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "ACTION_NOT_FOUND",
+                  "message": "The action was not found.",
+                  "requestId": "example-request"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ACTION_CANCELLED if the action was cancelled. ACTION_STALE if the target task changed after the preview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "examples": {
+                  "staleAction": {
+                    "value": {
+                      "code": "ACTION_STALE",
+                      "message": "The task changed after the preview.",
+                      "requestId": "example-request"
+                    }
+                  },
+                  "cancelledAction": {
+                    "value": {
+                      "code": "ACTION_CANCELLED",
+                      "message": "The action was cancelled.",
+                      "requestId": "example-request"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The action preview has expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "ACTION_EXPIRED",
+                  "message": "The action preview has expired.",
+                  "requestId": "example-request"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/ChatPayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChatRateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ChatDisabled"
+          }
+        }
+      }
+    },
+    "/chat/actions/{actionId}/cancel": {
+      "parameters": [
+        {
+          "name": "actionId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "cancelChatAction",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Cancel an owned task action",
+        "description": "Cancels a pending preview without changing a task. Repeating a cancellation returns the recorded terminal status. An executed action returns a conflict.",
+        "security": [
+          {
+            "AccessCookie": [],
+            "CsrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatEmptyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Action cancelled or already in a non-executed terminal state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatCancelResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ChatBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/ChatUnauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChatForbidden"
+          },
+          "404": {
+            "description": "No owned action with this ID, or the action is no longer retained.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "ACTION_NOT_FOUND",
+                  "message": "The action was not found.",
+                  "requestId": "example-request"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The action has already executed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "code": "ACTION_EXECUTED",
+                  "message": "The action has already executed.",
+                  "requestId": "example-request"
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/ChatPayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChatRateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ChatDisabled"
+          }
+        }
+      }
+    },
     "/auth/registrations": {
       "post": {
         "operationId": "register",
@@ -4704,7 +5199,497 @@
         "name": "X-Unlock-Proof"
       }
     },
+    "responses": {
+      "ChatBadRequest": {
+        "description": "Invalid chat request. Malformed JSON may return BAD_REQUEST.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "examples": {
+              "invalidFields": {
+                "value": {
+                  "code": "VALIDATION_ERROR",
+                  "message": "Check the request fields.",
+                  "requestId": "example-request"
+                }
+              },
+              "malformedJson": {
+                "value": {
+                  "code": "BAD_REQUEST",
+                  "message": "The request body must be valid JSON.",
+                  "requestId": "example-request"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ChatUnauthorized": {
+        "description": "A valid access cookie is required.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "UNAUTHORIZED",
+              "message": "Authentication required.",
+              "requestId": "example-request"
+            }
+          }
+        }
+      },
+      "ChatForbidden": {
+        "description": "The CSRF header must match the signed CSRF cookie for the active session.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "CSRF_INVALID",
+              "message": "Invalid CSRF token.",
+              "requestId": "example-request"
+            }
+          }
+        }
+      },
+      "ChatRateLimited": {
+        "description": "The account exceeded the chat rate limit.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "CHAT_RATE_LIMITED",
+              "message": "Too many chat requests. Try again later.",
+              "requestId": "example-request"
+            }
+          }
+        }
+      },
+      "ChatDisabled": {
+        "description": "The chat feature is disabled.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "CHAT_DISABLED",
+              "message": "Chat is currently disabled.",
+              "requestId": "example-request"
+            }
+          }
+        }
+      },
+      "ChatPayloadTooLarge": {
+        "description": "Request body exceeds the HTTP size limit.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "code": "PAYLOAD_TOO_LARGE",
+              "message": "Request body is too large.",
+              "requestId": "example-request"
+            }
+          }
+        }
+      }
+    },
     "schemas": {
+      "ChatMessageInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "message",
+          "clientMessageId"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "\\S",
+            "description": "Message text containing at least one non-whitespace character, up to 2,000 UTF-16 code units."
+          },
+          "clientMessageId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Client-generated ID scoped to this conversation."
+          }
+        }
+      },
+      "ChatConversation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "messages"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            },
+            "maxItems": 20
+          },
+          "action": {
+            "$ref": "#/components/schemas/ChatAction"
+          }
+        }
+      },
+      "ChatMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role",
+          "content"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChatReplyKind"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatSource"
+            }
+          },
+          "action": {
+            "$ref": "#/components/schemas/ChatAction"
+          },
+          "clientMessageId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ChatReply": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "reply",
+          "sources"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ChatReplyKind"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatSource"
+            }
+          },
+          "action": {
+            "$ref": "#/components/schemas/ChatAction"
+          },
+          "reply": {
+            "type": "string"
+          }
+        }
+      },
+      "ChatReplyKind": {
+        "type": "string",
+        "enum": [
+          "ANSWER",
+          "REFUSAL",
+          "CLARIFICATION"
+        ]
+      },
+      "ChatSource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "type",
+          "id",
+          "title"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "task",
+              "note"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ChatAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "before",
+          "after",
+          "expiresAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "CREATE_TASK",
+              "UPDATE_TASK"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "EXECUTED",
+              "CANCELLED",
+              "EXPIRED",
+              "STALE"
+            ]
+          },
+          "before": {
+            "description": "Existing task fields for an update. A create preview has a null value.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChatTaskPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "after": {
+            "$ref": "#/components/schemas/ChatTaskPreview",
+            "description": "Proposed task fields. An update affects one occurrence."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ChatTaskPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "scheduledDate",
+          "startTime",
+          "endTime",
+          "progress"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "scheduledDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "startTime": {
+            "type": "string",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
+          },
+          "endTime": {
+            "type": "string",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
+          },
+          "progress": {
+            "type": "string",
+            "enum": [
+              "TODO",
+              "IN_PROGRESS",
+              "DONE"
+            ]
+          },
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seriesId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ChatEmptyBody": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "ChatConfirmResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "result"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "EXECUTED"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ChatTaskResult"
+          }
+        }
+      },
+      "ChatTaskResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "scheduledDate",
+          "startTime",
+          "endTime",
+          "progress",
+          "seriesId",
+          "displayStatus",
+          "lateDays",
+          "ownerId",
+          "completedAt",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "scheduledDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "startTime": {
+            "type": "string",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
+          },
+          "endTime": {
+            "type": "string",
+            "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
+          },
+          "progress": {
+            "type": "string",
+            "enum": [
+              "TODO",
+              "IN_PROGRESS",
+              "DONE"
+            ]
+          },
+          "seriesId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "displayStatus": {
+            "type": "string",
+            "enum": [
+              "NOT_STARTED",
+              "TODO",
+              "IN_PROGRESS",
+              "DONE",
+              "OVERDUE"
+            ]
+          },
+          "lateDays": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ownerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deletedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "subtasks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "ChatCancelResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "CANCELLED",
+              "EXPIRED",
+              "STALE"
+            ]
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "additionalProperties": false,

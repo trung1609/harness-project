@@ -71,6 +71,9 @@ import { TagsService } from './tags/tags.service.js';
 import { TasksController } from './tasks/tasks.controller.js';
 import { TasksRepository } from './tasks/tasks.repository.js';
 import { TasksService } from './tasks/tasks.service.js';
+import { ChatController } from './chat/chat.controller.js';
+import { ChatService } from './chat/chat.service.js';
+import { GeminiAdapter, type GeminiPort } from './chat/gemini.adapter.js';
 
 @Controller('health')
 class HealthController {
@@ -136,7 +139,7 @@ class AppModule implements OnModuleDestroy {
     }
   }
 
-  static register(): DynamicModule {
+  static register(chatProvider?: GeminiPort): DynamicModule {
     const hasDbEnv = Boolean(
       process.env.DATABASE_URL?.trim() && process.env.REDIS_URL?.trim(),
     );
@@ -228,6 +231,10 @@ class AppModule implements OnModuleDestroy {
     const tagsService = new TagsService(tagsRepo);
     const notesService = new NotesService(notesRepo, tagsRepo);
     const tasksService = new TasksService(tasksRepo, notesRepo, tagsRepo);
+    const chatService = new ChatService(pool, redis, chatProvider ?? new GeminiAdapter({
+      apiKey: process.env.GEMINI_API_KEY,
+      model: process.env.GEMINI_MODEL,
+    }));
     const schedulingService = new SchedulingService(
       schedulingRepo,
       tagsRepo,
@@ -288,6 +295,7 @@ class AppModule implements OnModuleDestroy {
         TagsController,
         InsightsController,
         ExportsController,
+        ChatController,
       ],
       providers: [
         { provide: 'PG_POOL', useValue: pool },
@@ -304,6 +312,7 @@ class AppModule implements OnModuleDestroy {
         { provide: TagsService, useValue: tagsService },
         { provide: NotesService, useValue: notesService },
         { provide: TasksService, useValue: tasksService },
+        { provide: ChatService, useValue: chatService },
         { provide: SchedulingService, useValue: schedulingService },
         { provide: InsightsService, useValue: insightsService },
         { provide: ExportsService, useValue: exportsService },
@@ -317,8 +326,8 @@ class AppModule implements OnModuleDestroy {
   }
 }
 
-export async function createApp(options?: NestApplicationOptions) {
-  const app = await NestFactory.create(AppModule.register(), options);
+export async function createApp(options?: NestApplicationOptions, chatProvider?: GeminiPort) {
+  const app = await NestFactory.create(AppModule.register(chatProvider), options);
   const hasDbEnv = Boolean(
     process.env.DATABASE_URL?.trim() && process.env.REDIS_URL?.trim(),
   );

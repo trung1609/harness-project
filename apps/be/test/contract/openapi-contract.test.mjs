@@ -36,6 +36,11 @@ test('OpenAPI contract & full HTTP auth, ownership, tasks, notes, and logout bla
   assert.ok(openapi.paths['/auth/sessions']);
   assert.ok(openapi.paths['/tasks']);
   assert.ok(openapi.paths['/notes']);
+  assert.ok(openapi.paths['/chat/conversations']);
+  assert.ok(openapi.paths['/chat/conversations/{conversationId}']);
+  assert.ok(openapi.paths['/chat/conversations/{conversationId}/messages']);
+  assert.ok(openapi.paths['/chat/actions/{actionId}/confirm']);
+  assert.ok(openapi.paths['/chat/actions/{actionId}/cancel']);
 
   const pool = createPgPool(config.databaseUrl);
   const redis = createRedisClient(config.redisUrl);

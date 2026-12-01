@@ -66,7 +66,7 @@ function mapNoteRow(row: NoteRow): NoteRecord {
  * PostgreSQL repository for owned notes.
  */
 export class NotesRepository {
-  constructor(private readonly pool: Pool) {}
+  constructor(private readonly pool: Pick<Pool, 'query'>) {}
 
   async create(
     ownerId: string,
