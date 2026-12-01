@@ -23,6 +23,7 @@ import {
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { ChatPanel } from '../../../features/chat/ChatPanel';
 import { NoteRichEditor } from '../../../features/notes/NoteRichEditor';
 import { NOTE_TEMPLATES } from '../../../features/notes/note-templates';
 import {
@@ -247,7 +248,7 @@ function NoteEditorContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--surface-page)] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-screen bg-[var(--surface-page)] pb-24 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <header className="sticky top-0 z-20 border-b border-slate-100 bg-[var(--surface-card-translucent)] backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 px-3 py-2.5 sm:gap-2 sm:px-6 sm:py-3">
           <Link
@@ -603,6 +604,17 @@ function NoteEditorContent() {
           </div>
         </div>
       )}
+
+      <ChatPanel
+        onTaskChanged={() => {
+          if (!isNew) {
+            void notesApi
+              .listLinkedTasks(noteId, 1, 20)
+              .then((linked) => setBacklinks(linked.items))
+              .catch(() => {});
+          }
+        }}
+      />
     </div>
   );
 }
