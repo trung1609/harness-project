@@ -93,6 +93,7 @@ import {
 import { InsightsTab } from '../../features/workspace/InsightsTab';
 import { MobileBottomNav } from '../../features/workspace/MobileBottomNav';
 import { NotificationPrefsModal } from '../../features/workspace/NotificationPrefsModal';
+import { PaginationControls } from '../../features/workspace/PaginationControls';
 import { TaskDetailDrawer } from '../../features/workspace/TaskDetailDrawer';
 import { TimeBlockingGrid } from '../../features/workspace/TimeBlockingGrid';
 import { TodayFocusTab } from '../../features/workspace/TodayFocusTab';
@@ -253,8 +254,10 @@ function WorkspaceContent() {
   }, [accountMenuOpen]);
 
   // Archived notes & tasks state
-  const [archivedPage, setArchivedPage] = useState(1);
-  const [archivedPageSize, setArchivedPageSize] = useState<PageSize>(10);
+  const [archivedNotesPage, setArchivedNotesPage] = useState(1);
+  const [archivedNotesPageSize, setArchivedNotesPageSize] = useState<PageSize>(10);
+  const [archivedTasksPage, setArchivedTasksPage] = useState(1);
+  const [archivedTasksPageSize, setArchivedTasksPageSize] = useState<PageSize>(10);
   const [archivedList, setArchivedList] = useState<{ items: NoteItem[]; totalItems: number }>({
     items: [],
     totalItems: 0,
@@ -339,8 +342,8 @@ function WorkspaceContent() {
             loadTimetable(weekStart),
             loadTasks(tasksPage, tasksPageSize, taskSearchQuery, taskTagFilter),
             loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter),
-            loadArchivedNotes(archivedPage, archivedPageSize),
-            loadArchivedTasks(archivedPage, archivedPageSize),
+            loadArchivedNotes(archivedNotesPage, archivedNotesPageSize),
+            loadArchivedTasks(archivedTasksPage, archivedTasksPageSize),
             loadTags(),
             loadInsights(insightsRange),
           ]);
@@ -358,8 +361,10 @@ function WorkspaceContent() {
       active = false;
     };
   }, [
-    archivedPage,
-    archivedPageSize,
+    archivedNotesPage,
+    archivedNotesPageSize,
+    archivedTasksPage,
+    archivedTasksPageSize,
     insightsRange,
     loadArchivedNotes,
     loadArchivedTasks,
@@ -766,14 +771,14 @@ function WorkspaceContent() {
         }
         await Promise.all([
           refreshTasksViews(),
-          loadArchivedTasks(archivedPage, archivedPageSize),
+          loadArchivedTasks(archivedTasksPage, archivedTasksPageSize),
         ]);
         setDeleteTarget(null);
         toast.success('Đã chuyển công việc vào Kho lưu trữ (tự xóa sau 30 ngày).');
         return;
       } else if (deleteTarget.kind === 'task_permanent') {
         await tasksApi.permanentlyDeleteTask(deleteTarget.id);
-        await loadArchivedTasks(archivedPage, archivedPageSize);
+        await loadArchivedTasks(archivedTasksPage, archivedTasksPageSize);
         setDeleteTarget(null);
         toast.success('Đã xóa vĩnh viễn công việc.');
         return;
@@ -787,28 +792,28 @@ function WorkspaceContent() {
         await notesApi.deleteNote(deleteTarget.id);
         await Promise.all([
           loadNotes(notesPage, notesPageSize, noteSearchQuery, noteTagFilter),
-          loadArchivedNotes(archivedPage, archivedPageSize),
+          loadArchivedNotes(archivedNotesPage, archivedNotesPageSize),
         ]);
         setDeleteTarget(null);
         toast.success('Đã chuyển ghi chú vào Kho lưu trữ (tự xóa sau 30 ngày).');
         return;
       } else if (deleteTarget.kind === 'note_permanent') {
         await notesApi.permanentlyDeleteNote(deleteTarget.id);
-        await loadArchivedNotes(archivedPage, archivedPageSize);
+        await loadArchivedNotes(archivedNotesPage, archivedNotesPageSize);
         setDeleteTarget(null);
         toast.success('Đã xóa vĩnh viễn ghi chú.');
         return;
       } else if (deleteTarget.kind === 'notes_archived_all') {
         const res = await notesApi.permanentlyDeleteAllArchivedNotes();
-        setArchivedPage(1);
-        await loadArchivedNotes(1, archivedPageSize);
+        setArchivedNotesPage(1);
+        await loadArchivedNotes(1, archivedNotesPageSize);
         setDeleteTarget(null);
         toast.success(`Đã xóa vĩnh viễn ${res.deletedCount} ghi chú trong kho lưu trữ.`);
         return;
       } else if (deleteTarget.kind === 'tasks_archived_all') {
         const res = await tasksApi.permanentlyDeleteAllArchivedTasks();
-        setArchivedPage(1);
-        await loadArchivedTasks(1, archivedPageSize);
+        setArchivedTasksPage(1);
+        await loadArchivedTasks(1, archivedTasksPageSize);
         setDeleteTarget(null);
         toast.success(`Đã xóa vĩnh viễn ${res.deletedCount} công việc trong kho lưu trữ.`);
         return;
@@ -825,7 +830,7 @@ function WorkspaceContent() {
       await tasksApi.restoreTask(task.id);
       await Promise.all([
         refreshTasksViews(),
-        loadArchivedTasks(archivedPage, archivedPageSize),
+        loadArchivedTasks(archivedTasksPage, archivedTasksPageSize),
       ]);
       toast.success(`Đã khôi phục công việc "${task.title}".`);
     } catch (err: unknown) {
@@ -918,7 +923,7 @@ function WorkspaceContent() {
       await notesApi.restoreNote(note.id);
       await Promise.all([
         loadNotes(notesPage, notesPageSize),
-        loadArchivedNotes(archivedPage, archivedPageSize),
+        loadArchivedNotes(archivedNotesPage, archivedNotesPageSize),
       ]);
       setRestoreTarget(null);
       toast.success(`Đã khôi phục ghi chú "${note.title}".`);
@@ -1752,21 +1757,6 @@ function WorkspaceContent() {
                     Bảng kéo thả
                   </button>
                 </div>
-                <select
-                  aria-label="Số dòng mỗi trang"
-                  value={tasksPageSize}
-                  onChange={(e) => {
-                    setTasksPage(1);
-                    setTasksPageSize(Number(e.target.value) as PageSize);
-                  }}
-                  className="rounded-lg border border-slate-200 bg-[var(--surface-card)] px-2.5 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                >
-                  {[10, 20, 30, 40, 50].map((size) => (
-                    <option key={size} value={size}>
-                      {size} / trang
-                    </option>
-                  ))}
-                </select>
                 <button
                   type="button"
                   onClick={() => {
@@ -2063,25 +2053,18 @@ function WorkspaceContent() {
               </ul>
             )}
 
-            <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-100 pt-3 text-sm dark:border-slate-800">
-              <button
-                type="button"
-                disabled={tasksPage <= 1}
-                onClick={() => setTasksPage((p) => Math.max(1, p - 1))}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-50 dark:border-slate-700"
-              >
-                Trang trước
-              </button>
-              <span className="text-slate-600 dark:text-slate-400">Trang {tasksPage}</span>
-              <button
-                type="button"
-                disabled={tasksPage * tasksPageSize >= tasksList.totalItems}
-                onClick={() => setTasksPage((p) => p + 1)}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-50 dark:border-slate-700"
-              >
-                Trang sau
-              </button>
-            </div>
+            <PaginationControls
+              className="mt-4"
+              page={tasksPage}
+              pageSize={tasksPageSize}
+              totalItems={tasksList.totalItems}
+              pageSizeAriaLabel="Số dòng mỗi trang"
+              onPageChange={(nextPage) => setTasksPage(nextPage)}
+              onPageSizeChange={(nextSize) => {
+                setTasksPage(1);
+                setTasksPageSize(nextSize);
+              }}
+            />
           </section>
         )}
 
@@ -2114,21 +2097,6 @@ function WorkspaceContent() {
                   <Tag className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
                   Quản lý thẻ
                 </button>
-                <select
-                  aria-label="Số ghi chú mỗi trang"
-                  value={notesPageSize}
-                  onChange={(e) => {
-                    setNotesPage(1);
-                    setNotesPageSize(Number(e.target.value) as PageSize);
-                  }}
-                  className="rounded-lg border border-slate-200 bg-[var(--surface-card)] px-2.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                >
-                  {[10, 20, 30, 40, 50].map((size) => (
-                    <option key={size} value={size}>
-                      {size} / trang
-                    </option>
-                  ))}
-                </select>
                 <Link
                   href="/notes/new"
                   className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white shadow-xs transition-colors hover:bg-blue-700"
@@ -2358,25 +2326,18 @@ function WorkspaceContent() {
               </ul>
             )}
 
-            <div className="mt-5 flex items-center justify-end gap-2 border-t border-slate-100 pt-3 text-sm dark:border-slate-800">
-              <button
-                type="button"
-                disabled={notesPage <= 1}
-                onClick={() => setNotesPage((p) => Math.max(1, p - 1))}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-50 dark:border-slate-700"
-              >
-                Trang trước
-              </button>
-              <span className="text-slate-600 dark:text-slate-400">Trang {notesPage}</span>
-              <button
-                type="button"
-                disabled={notesPage * notesPageSize >= notesList.totalItems}
-                onClick={() => setNotesPage((p) => p + 1)}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 disabled:opacity-50 dark:border-slate-700"
-              >
-                Trang sau
-              </button>
-            </div>
+            <PaginationControls
+              className="mt-5"
+              page={notesPage}
+              pageSize={notesPageSize}
+              totalItems={notesList.totalItems}
+              pageSizeAriaLabel="Số ghi chú mỗi trang"
+              onPageChange={(nextPage) => setNotesPage(nextPage)}
+              onPageSizeChange={(nextSize) => {
+                setNotesPage(1);
+                setNotesPageSize(nextSize);
+              }}
+            />
           </section>
         )}
 
@@ -2393,57 +2354,21 @@ function WorkspaceContent() {
                   Ghi chú đã xóa sẽ được giữ tại đây 30 ngày trước khi tự động xóa vĩnh viễn.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {archivedList.totalItems > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDeleteTarget({
-                        kind: 'notes_archived_all',
-                        count: archivedList.totalItems,
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-[var(--surface-card)] px-3 py-1.5 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-800 dark:text-rose-400 dark:hover:bg-rose-950/50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    Xóa tất cả ghi chú
-                  </button>
-                )}
-                <select
-                  aria-label="Số ghi chú lưu trữ mỗi trang"
-                  value={archivedPageSize}
-                  onChange={(e) => {
-                    setArchivedPageSize(Number(e.target.value) as PageSize);
-                    setArchivedPage(1);
-                  }}
-                  className="rounded-lg border border-slate-200 bg-[var(--surface-card)] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              {archivedList.totalItems > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDeleteTarget({
+                      kind: 'notes_archived_all',
+                      count: archivedList.totalItems,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-[var(--surface-card)] px-3 py-1.5 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-50 dark:border-rose-900/60 dark:bg-slate-800 dark:text-rose-400 dark:hover:bg-rose-950/50"
                 >
-                  {[10, 20, 30, 40, 50].map((size) => (
-                    <option key={size} value={size}>
-                      {size} / trang
-                    </option>
-                  ))}
-                </select>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={archivedPage <= 1}
-                    onClick={() => setArchivedPage((p) => p - 1)}
-                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
-                  >
-                    Trước
-                  </button>
-                  <span className="px-2 text-xs text-slate-500 dark:text-slate-400">Trang {archivedPage}</span>
-                  <button
-                    type="button"
-                    disabled={archivedPage * archivedPageSize >= archivedList.totalItems}
-                    onClick={() => setArchivedPage((p) => p + 1)}
-                    className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300"
-                  >
-                    Sau
-                  </button>
-                </div>
-              </div>
+                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  Xóa tất cả ghi chú
+                </button>
+              )}
             </div>
 
             {archivedList.items.length === 0 ? (
@@ -2507,6 +2432,19 @@ function WorkspaceContent() {
                 })}
               </ul>
             )}
+
+            <PaginationControls
+              variant="card"
+              page={archivedNotesPage}
+              pageSize={archivedNotesPageSize}
+              totalItems={archivedList.totalItems}
+              pageSizeAriaLabel="Số ghi chú lưu trữ mỗi trang"
+              onPageChange={(nextPage) => setArchivedNotesPage(nextPage)}
+              onPageSizeChange={(nextSize) => {
+                setArchivedNotesPage(1);
+                setArchivedNotesPageSize(nextSize);
+              }}
+            />
 
             {/* Archived Tasks Section */}
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[var(--surface-card)] px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
@@ -2593,6 +2531,19 @@ function WorkspaceContent() {
                 })}
               </ul>
             )}
+
+            <PaginationControls
+              variant="card"
+              page={archivedTasksPage}
+              pageSize={archivedTasksPageSize}
+              totalItems={archivedTasksList.totalItems}
+              pageSizeAriaLabel="Số công việc lưu trữ mỗi trang"
+              onPageChange={(nextPage) => setArchivedTasksPage(nextPage)}
+              onPageSizeChange={(nextSize) => {
+                setArchivedTasksPage(1);
+                setArchivedTasksPageSize(nextSize);
+              }}
+            />
           </section>
         )}
 

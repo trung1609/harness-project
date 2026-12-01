@@ -158,4 +158,11 @@ test('AC-01–03, AC-05–11, AC-16, AC-18: timetable week, status labels, serie
   assert.equal(purgeTasks.deletedCount, 3);
   const purgeTasksCall = calls.find((c) => c.url.endsWith('/tasks/archived/permanent'));
   assert.equal(purgeTasksCall.method, 'DELETE');
+
+  // 7. Unified PaginationControls contract is used across all paginated workspace sections
+  const workspaceSource = await readFile(join(ROOT_DIR, 'src/app/workspace/page.tsx'), 'utf8');
+  const paginationMatches = workspaceSource.match(/<PaginationControls\b/g) ?? [];
+  assert.equal(paginationMatches.length, 4);
+  assert.ok(workspaceSource.includes('Xóa tất cả ghi chú'));
+  assert.ok(workspaceSource.includes('Xóa tất cả công việc'));
 });
