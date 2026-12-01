@@ -995,9 +995,6 @@ function WorkspaceContent() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <ChatPanel onTaskChanged={() => {
-              void refreshTasksViews().catch(() => toast.error('Không thể tải lại công việc.'));
-            }} />
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
@@ -2505,6 +2502,12 @@ function WorkspaceContent() {
         activeTab={tab}
         onSelectTab={(next) => setTab(next)}
         onQuickCreate={() => openCreateModalForDate()}
+      />
+
+      <ChatPanel
+        onTaskChanged={() => {
+          void refreshTasksViews().catch(() => toast.error('Không thể tải lại công việc.'));
+        }}
       />
 
       <TaskDetailDrawer

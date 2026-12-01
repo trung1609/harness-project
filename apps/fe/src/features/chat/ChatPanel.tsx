@@ -53,7 +53,6 @@ function MessageBubble({ message, onFollowSource }: { message: ChatMessage; onFo
 }
 
 export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -86,19 +85,28 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
     if (open && transcript) transcript.scrollTop = transcript.scrollHeight;
   }, [action, error, messages, open, operation]);
 
-  function openDialog() {
-    const dialog = dialogRef.current;
-    if (!dialog || dialog.open) return;
-    dialog.showModal();
-    setOpen(true);
+  useEffect(() => {
+    if (!open) return;
     composerRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        launcherRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+
+  function toggleWidget() {
+    setOpen((current) => {
+      const next = !current;
+      if (!next) launcherRef.current?.focus();
+      return next;
+    });
   }
 
-  function closeDialog() {
-    dialogRef.current?.close();
-  }
-
-  function onDialogClosed() {
+  function closeWidget() {
     setOpen(false);
     launcherRef.current?.focus();
   }
@@ -111,35 +119,21 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
 
   async function decide(decision: 'confirm' | 'cancel', actionId: string) {
     await session.resolveAction(decision, actionId, () => onTaskChangedRef.current());
-    if (dialogRef.current?.open) composerRef.current?.focus();
+    if (open) composerRef.current?.focus();
   }
+
+  const hasPendingAction = action?.status === 'PENDING';
 
   return (
     <>
-      <button
-        ref={launcherRef}
-        type="button"
-        onClick={openDialog}
-        aria-label="Trợ lý"
-        title="Trợ lý"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={dialogId}
-        className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 p-2 text-xs font-semibold whitespace-nowrap text-blue-800 hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 sm:px-2.5 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200 dark:hover:bg-blue-900"
-      >
-        <MessageCircle aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
-        <span className="hidden xl:inline">Trợ lý</span>
-      </button>
-      <dialog
-        ref={dialogRef}
-        id={dialogId}
-        aria-labelledby={titleId}
-        aria-modal="true"
-        onClose={onDialogClosed}
-        onKeyDown={(event) => event.stopPropagation()}
-        className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-full max-w-none border-0 bg-white text-slate-900 backdrop:bg-slate-950/35 sm:max-w-md sm:border-l sm:border-slate-200 dark:bg-slate-900 dark:text-slate-100 dark:sm:border-slate-800"
-      >
-        <div className="flex h-full min-h-0 flex-col">
+      {open && (
+        <section
+          id={dialogId}
+          role="dialog"
+          aria-labelledby={titleId}
+          onKeyDown={(event) => event.stopPropagation()}
+          className="animate-modal-in fixed inset-x-3 bottom-36 z-40 flex h-[min(32rem,calc(100dvh-10.5rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:inset-x-auto sm:right-4 sm:w-[400px] md:right-6 md:bottom-22 md:h-[min(36rem,calc(100dvh-7.5rem))] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
+        >
           <header className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-4 py-2.5 dark:border-slate-800">
             <h2 id={titleId} className="flex items-center gap-2 text-sm font-semibold sm:text-base">
               <MessageCircle aria-hidden="true" className="size-5 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
@@ -153,16 +147,16 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
                   session.reset();
                   composerRef.current?.focus();
                 }}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50 sm:text-sm dark:text-blue-300 dark:hover:bg-blue-950"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50 sm:text-sm dark:text-blue-300 dark:hover:bg-blue-950"
               >
                 <Plus aria-hidden="true" className="size-4" strokeWidth={1.75} />
                 Cuộc trò chuyện mới
               </button>
               <button
                 type="button"
-                onClick={closeDialog}
+                onClick={closeWidget}
                 aria-label="Đóng trợ lý"
-                className="flex size-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-slate-300 dark:hover:bg-slate-800"
+                className="flex size-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-slate-300 dark:hover:bg-slate-800"
               >
                 <X aria-hidden="true" className="size-5" strokeWidth={1.75} />
               </button>
@@ -178,7 +172,7 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
             )}
             <div role="log" aria-label="Tin nhắn" className="space-y-3">
               {messages.map((message, index) => (
-                <MessageBubble key={message.clientMessageId ?? index} message={message} onFollowSource={closeDialog} />
+                <MessageBubble key={message.clientMessageId ?? index} message={message} onFollowSource={closeWidget} />
               ))}
             </div>
             {action && (
@@ -248,8 +242,28 @@ export function ChatPanel({ onTaskChanged }: { onTaskChanged: () => void }) {
             </div>
             <p id={helpId} className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">Enter để gửi · Shift + Enter để xuống dòng</p>
           </form>
-        </div>
-      </dialog>
+        </section>
+      )}
+      <button
+        ref={launcherRef}
+        type="button"
+        onClick={toggleWidget}
+        aria-label={open ? 'Đóng trợ lý' : 'Trợ lý'}
+        title="Trợ lý"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={dialogId}
+        className="fixed right-4 bottom-20 z-40 flex size-13 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg shadow-blue-600/30 transition-all hover:scale-105 hover:bg-blue-700 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 md:right-6 md:bottom-6"
+      >
+        {open ? (
+          <X aria-hidden="true" className="size-6" strokeWidth={2} />
+        ) : (
+          <MessageCircle aria-hidden="true" className="size-6" strokeWidth={1.9} />
+        )}
+        {hasPendingAction && !open && (
+          <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 size-3 rounded-full border-2 border-white bg-amber-400 dark:border-slate-950" />
+        )}
+      </button>
     </>
   );
 }

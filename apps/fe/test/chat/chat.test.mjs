@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { URL } from 'node:url';
 import * as icons from 'lucide-react';
+import * as reactModule from 'react';
 import { createElement } from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -281,4 +282,34 @@ test('disabled chat moves submitted message up, reports its state and allows ret
     ['user', 'Công việc hôm nay'],
   ]);
   assert.equal(session.getSnapshot().canRetry, true);
+});
+
+test('ChatPanel renders a fixed bottom-right floating chat bubble instead of an inline slide-over', async () => {
+  const common = await loadModule('lib/api/client.ts');
+  const apiModule = await loadModule('features/chat/chat-api.ts', { '../../lib/api/client': common });
+  const sessionModule = await loadModule('features/chat/chat-session.ts', {
+    '../../lib/api/client': common,
+    './chat-api': apiModule,
+  });
+  const workspaceHelpers = await loadModule('features/tasks/workspace-helpers.ts');
+  const uiTokens = await loadModule('features/workspace/ui-tokens.ts');
+  const actionCardModule = await loadModule('features/chat/ChatActionCard.tsx', {
+    'lucide-react': icons,
+    'react/jsx-runtime': jsxRuntime,
+    '../tasks/workspace-helpers': workspaceHelpers,
+    '../workspace/ui-tokens': uiTokens,
+  });
+  const { ChatPanel } = await loadModule('features/chat/ChatPanel.tsx', {
+    'lucide-react': icons,
+    'next/link': { default: () => null },
+    react: reactModule,
+    'react/jsx-runtime': jsxRuntime,
+    './ChatActionCard': actionCardModule,
+    './chat-api': apiModule,
+    './chat-session': sessionModule,
+  });
+  const markup = renderToStaticMarkup(createElement(ChatPanel, { onTaskChanged: () => {} }));
+  assert.match(markup, /class="[^"]*fixed[^"]*rounded-full[^"]*"/u);
+  assert.match(markup, /aria-label="Trợ lý"/u);
+  assert.doesNotMatch(markup, /<dialog/u);
 });
