@@ -3,7 +3,9 @@
 import {
   BellRing,
   Check,
+  CloudRain,
   Coffee,
+  Maximize2,
   Minus,
   Pause,
   Play,
@@ -12,10 +14,20 @@ import {
   Timer,
   Volume2,
   VolumeX,
+  Wind,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { NoteItem } from '../notes/notes-api';
 import type { TaskItem, TaskProgress } from '../tasks/tasks-api';
+import {
+  AmbientAudioEngine,
+  loadAmbientAudioPrefs,
+  saveAmbientAudioPrefs,
+  type AmbientAudioPrefs,
+  type AmbientSoundMode,
+} from './ambient-audio';
+import { DeepFocusStation } from './DeepFocusStation';
 import {
   computeSlotElapsedSeconds,
   createInitialRuntimeState,
@@ -54,6 +66,18 @@ interface FocusTimerWidgetProps {
     taskId?: string | null,
   ) => Promise<void>;
   onCompleteSession: (taskId: string, durationMinutes: number) => Promise<void>;
+  deepFocusOpen?: boolean;
+  onOpenDeepFocus?: () => void;
+  onCloseDeepFocus?: () => void;
+  serverAmbientPrefs?: AmbientAudioPrefs | null;
+  onSaveAmbientPrefs?: (prefs: AmbientAudioPrefs) => void;
+  onLoadTaskNotes?: (taskId: string) => Promise<NoteItem[]>;
+  onToggleSubtask?: (taskId: string, subtaskId: string, isDone: boolean) => Promise<void>;
+  onQuickCreateLinkedNote?: (
+    taskId: string,
+    title: string,
+    body: string,
+  ) => Promise<NoteItem | null>;
 }
 
 const PREFS_STORAGE_KEY = 'notebook_pomodoro_prefs';
@@ -353,6 +377,14 @@ export function FocusTimerWidget({
   onStartFocusSession,
   onSyncFocusSession,
   onCompleteSession,
+  deepFocusOpen = false,
+  onOpenDeepFocus,
+  onCloseDeepFocus,
+  serverAmbientPrefs,
+  onSaveAmbientPrefs,
+  onLoadTaskNotes,
+  onToggleSubtask,
+  onQuickCreateLinkedNote,
 }: FocusTimerWidgetProps) {
   const [initialBundle] = useState<InitialTimerBundle>(loadInitialTimerBundle);
   const [focusMinutes, setFocusMinutes] = useState(
@@ -367,6 +399,14 @@ export function FocusTimerWidget({
   const [adjustStyle, setAdjustStyle] = useState<AdjustStyle>(
     () => initialBundle.prefs.adjustStyle,
   );
+  const [ambientOverride, setAmbientOverride] = useState<AmbientAudioPrefs | null>(() => {
+    if (typeof window !== 'undefined' && window.localStorage.getItem('notebook_focus_audio_prefs')) {
+      return loadAmbientAudioPrefs();
+    }
+    return null;
+  });
+  const ambientPrefs: AmbientAudioPrefs =
+    ambientOverride ?? serverAmbientPrefs ?? loadAmbientAudioPrefs();
 
   const [timerState, setTimerState] = useState<TimerRuntimeState>(
     () => initialBundle.state,
@@ -377,6 +417,7 @@ export function FocusTimerWidget({
   );
 
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const ambientEngineRef = useRef<AmbientAudioEngine | null>(null);
   const alarmIntervalRef = useRef<number | null>(null);
   const timerStateRef = useRef<TimerRuntimeState>(initialBundle.state);
   const lastSyncedSecRef = useRef(initialBundle.elapsedSeconds);
@@ -442,6 +483,7 @@ export function FocusTimerWidget({
           : 'Hết giờ nghỉ! Sẵn sàng quay lại tập trung.',
       );
       onOpen?.();
+      ambientEngineRef.current?.duck(3200);
       if (!soundEnabled) return;
       const ctx = ensureAudioContext();
       if (!ctx) return;
@@ -458,6 +500,58 @@ export function FocusTimerWidget({
     },
     [ensureAudioContext, onOpen, soundEnabled],
   );
+
+  const shouldPlayAmbient =
+    ambientPrefs.mode !== 'off' &&
+    ambientPrefs.volume > 0 &&
+    (timerState.focus.running ||
+      (ambientPrefs.playDuringBreak && timerState.break.running) ||
+      Boolean(deepFocusOpen) ||
+      open);
+
+  const handleChangeAmbientPrefs = useCallback(
+    (patch: Partial<AmbientAudioPrefs>) => {
+      setAmbientOverride((prev) => {
+        const base = prev ?? serverAmbientPrefs ?? loadAmbientAudioPrefs();
+        const next: AmbientAudioPrefs = {
+          mode: patch.mode ?? base.mode,
+          volume: patch.volume ?? base.volume,
+          playDuringBreak: patch.playDuringBreak ?? base.playDuringBreak,
+        };
+        saveAmbientAudioPrefs(next);
+        onSaveAmbientPrefs?.(next);
+        if (!ambientEngineRef.current) {
+          ambientEngineRef.current = new AmbientAudioEngine();
+        }
+        const activeNow =
+          next.mode !== 'off' &&
+          next.volume > 0 &&
+          (timerStateRef.current.focus.running ||
+            (next.playDuringBreak && timerStateRef.current.break.running) ||
+            Boolean(deepFocusOpen) ||
+            open);
+        void ambientEngineRef.current.sync({
+          mode: next.mode,
+          volume: next.volume,
+          enabled: activeNow,
+        });
+        return next;
+      });
+    },
+    [deepFocusOpen, onSaveAmbientPrefs, open, serverAmbientPrefs],
+  );
+
+  useEffect(() => {
+    if (!ambientEngineRef.current) {
+      if (!shouldPlayAmbient) return;
+      ambientEngineRef.current = new AmbientAudioEngine();
+    }
+    void ambientEngineRef.current.sync({
+      mode: ambientPrefs.mode,
+      volume: ambientPrefs.volume,
+      enabled: shouldPlayAmbient,
+    });
+  }, [ambientPrefs.mode, ambientPrefs.volume, shouldPlayAmbient]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -510,6 +604,8 @@ export function FocusTimerWidget({
       if (alarmIntervalRef.current !== null) {
         window.clearInterval(alarmIntervalRef.current);
       }
+      ambientEngineRef.current?.dispose();
+      ambientEngineRef.current = null;
       if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
         void audioCtxRef.current.close().catch(() => {});
       }
@@ -609,7 +705,7 @@ export function FocusTimerWidget({
     onStatusChange,
   ]);
 
-  if (!open) return null;
+  if (!open && !deepFocusOpen) return null;
 
   const selectedTask = tasks.find((t) => t.id === effectiveTaskId);
   const currentTargetMinutes =
@@ -754,16 +850,29 @@ export function FocusTimerWidget({
   }
 
   return (
-    <div className="animate-modal-in fixed inset-x-3 bottom-36 z-40 mx-auto max-h-[calc(100dvh-10rem)] w-auto max-w-sm overflow-y-auto rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 shadow-xl sm:inset-x-auto sm:right-4 sm:bottom-36 sm:w-84 md:right-24 md:bottom-6 md:max-h-[calc(100dvh-6.5rem)] dark:border-slate-800 dark:bg-slate-900">
-      <div className="mb-3 flex items-center justify-between">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
-          <Timer className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={2} />
-          Pomodoro Tập trung
-        </span>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={handleTestBell}
+    <>
+      {open && !deepFocusOpen && (
+        <div className="animate-modal-in fixed inset-x-3 bottom-36 z-40 mx-auto max-h-[calc(100dvh-10rem)] w-auto max-w-sm overflow-y-auto rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 shadow-xl sm:inset-x-auto sm:right-4 sm:bottom-36 sm:w-84 md:right-24 md:bottom-6 md:max-h-[calc(100dvh-6.5rem)] dark:border-slate-800 dark:bg-slate-900">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+              <Timer className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={2} />
+              Pomodoro Tập trung
+            </span>
+            <div className="flex items-center gap-1">
+              {onOpenDeepFocus && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDeepFocus()}
+                  aria-label="Mở Không gian Tập trung sâu"
+                  title="Mở Không gian Tập trung sâu"
+                  className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/60"
+                >
+                  <Maximize2 className="h-4 w-4" strokeWidth={1.75} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleTestBell}
             aria-label="Thử tiếng chuông"
             title="Thử chuông báo thức"
             className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-950/60"
@@ -1019,6 +1128,90 @@ export function FocusTimerWidget({
           </button>
         )}
       </div>
-    </div>
+
+      {/* Ambient Sound mini-bar */}
+      <div className="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/80 p-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+        <div className="flex items-center justify-between gap-1">
+          {(
+            [
+              { id: 'off', label: 'Tắt' },
+              { id: 'white_noise', label: 'White noise' },
+              { id: 'light_rain', label: 'Mưa nhẹ' },
+            ] as Array<{ id: AmbientSoundMode; label: string }>
+          ).map((opt) => {
+            const active = ambientPrefs.mode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => handleChangeAmbientPrefs({ mode: opt.id })}
+                className={`inline-flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium transition-colors ${
+                  active
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                {opt.id === 'white_noise' && <Wind className="h-3 w-3" strokeWidth={2} />}
+                {opt.id === 'light_rain' && <CloudRain className="h-3 w-3" strokeWidth={2} />}
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        {ambientPrefs.mode !== 'off' && (
+          <div className="mt-2 flex items-center gap-2">
+            <Volume2 className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={2} />
+            <input
+              type="range"
+              aria-label="Âm lượng âm thanh tập trung"
+              min={0}
+              max={100}
+              value={ambientPrefs.volume}
+              onChange={(e) =>
+                handleChangeAmbientPrefs({ volume: Number(e.target.value) })
+              }
+              className="h-1 flex-1 cursor-pointer accent-blue-600"
+            />
+            <span className="w-7 text-right font-mono text-[10px] text-slate-500">
+              {ambientPrefs.volume}%
+            </span>
+          </div>
+        )}
+      </div>
+        </div>
+      )}
+
+      <DeepFocusStation
+        open={Boolean(deepFocusOpen)}
+        onClose={() => onCloseDeepFocus?.()}
+        tasks={tasks}
+        activeTaskId={effectiveTaskId}
+        onSelectTaskId={(nextId) => {
+          onSelectTaskId(nextId);
+          setTimerState((prev) => {
+            const updated = { ...prev, activeTaskId: nextId };
+            timerStateRef.current = updated;
+            return updated;
+          });
+        }}
+        viewMode={viewMode}
+        onSwitchMode={switchMode}
+        secondsLeft={secondsLeft}
+        running={running}
+        hasStarted={hasStarted}
+        liveElapsedSeconds={liveElapsedSeconds}
+        focusMinutes={focusMinutes}
+        breakMinutes={breakMinutes}
+        onTogglePlay={() => void handleTogglePlay()}
+        onReset={handleReset}
+        onSaveFocus={() => void handleSaveFocus()}
+        ambientPrefs={ambientPrefs}
+        ambientPlaying={shouldPlayAmbient}
+        onChangeAmbientPrefs={handleChangeAmbientPrefs}
+        onLoadTaskNotes={onLoadTaskNotes}
+        onToggleSubtask={onToggleSubtask}
+        onQuickCreateLinkedNote={onQuickCreateLinkedNote}
+      />
+    </>
   );
 }

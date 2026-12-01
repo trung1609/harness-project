@@ -1,4 +1,4 @@
-import { ArrowUpRight, ClipboardCheck, FileText } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, ClipboardCheck, FileText } from 'lucide-react';
 import Link from 'next/link';
 import { formatDateTimeVi, formatDisplayDate, stripHtmlPreview } from '../tasks/workspace-helpers';
 import { PROGRESS_OPTIONS } from '../workspace/ui-tokens';
@@ -54,6 +54,7 @@ export function ChatActionCard({
   confirmationUncertain,
   onDecision,
   onFollowNote,
+  onOpenTimetable,
 }: {
   action: ChatAction;
   executedNoteId?: string | null;
@@ -61,13 +62,20 @@ export function ChatActionCard({
   confirmationUncertain: boolean;
   onDecision: (decision: 'confirm' | 'cancel', actionId: string) => void;
   onFollowNote?: () => void;
+  onOpenTimetable?: () => void;
 }) {
   const creatingTask = action.kind === 'CREATE_TASK';
   const creatingNote = action.kind === 'CREATE_NOTE';
+  const schedulePlan = action.kind === 'APPLY_SCHEDULE_PLAN';
+  const planItems = action.after.items ?? [];
   const before = action.before;
   const pill = statusPillConfig[action.status];
   const statusLabel = action.status === 'EXECUTED'
-    ? creatingNote ? 'Đã tạo ghi chú mới.' : 'Đã cập nhật danh sách công việc.'
+    ? creatingNote
+      ? 'Đã tạo ghi chú mới.'
+      : schedulePlan
+        ? 'Đã áp dụng toàn bộ lịch mới.'
+        : 'Đã cập nhật danh sách công việc.'
     : actionStatusLabels[action.status];
 
   const changedRows = before
@@ -82,18 +90,26 @@ export function ChatActionCard({
     : fields.map(({ label, value }) => ({ label, beforeVal: undefined, afterVal: value(action.after) })).filter((r) => r.afterVal);
 
   return (
-    <section aria-label={creatingNote ? 'Đề xuất ghi chú' : 'Đề xuất công việc'} className="rounded-2xl border border-blue-200/80 bg-[var(--surface-card)] p-3.5 shadow-xs dark:border-blue-900/70 dark:bg-slate-900">
+    <section aria-label={creatingNote ? 'Đề xuất ghi chú' : schedulePlan ? 'Đề xuất kế hoạch lịch' : 'Đề xuất công việc'} className="rounded-2xl border border-blue-200/80 bg-[var(--surface-card)] p-3.5 shadow-xs dark:border-blue-900/70 dark:bg-slate-900">
       <div className="flex items-start justify-between gap-2">
         <h3 className="flex min-w-0 items-center gap-2 text-xs font-semibold text-slate-900 sm:text-sm dark:text-slate-100">
           <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-950/70 dark:text-blue-400">
             {creatingNote ? (
               <FileText aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
+            ) : schedulePlan ? (
+              <CalendarClock aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
             ) : (
               <ClipboardCheck aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
             )}
           </span>
           <span className="truncate">
-            {creatingNote ? 'Đề xuất tạo ghi chú' : creatingTask ? 'Đề xuất tạo công việc' : 'Đề xuất sửa công việc'}
+            {creatingNote
+              ? 'Đề xuất tạo ghi chú'
+              : schedulePlan
+                ? `Kế hoạch sắp xếp (${planItems.length} việc)`
+                : creatingTask
+                  ? 'Đề xuất tạo công việc'
+                  : 'Đề xuất sửa công việc'}
           </span>
         </h3>
         <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${pill.className}`}>
@@ -101,7 +117,54 @@ export function ChatActionCard({
         </span>
       </div>
 
-      {creatingNote ? (
+      {schedulePlan ? (
+        <div className="mt-2.5 space-y-2 border-t border-slate-100 pt-2.5 text-xs text-slate-800 dark:border-slate-800 dark:text-slate-200">
+          {action.after.summary && (
+            <p className="text-xs text-slate-600 dark:text-slate-300">{action.after.summary}</p>
+          )}
+          <ul className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+            {planItems.map((item, idx) => (
+              <li
+                key={`${item.taskId ?? 'new'}-${idx}`}
+                className="flex items-start justify-between gap-2 rounded-xl border border-slate-200/80 bg-[var(--surface-subtle)] px-2.5 py-2 dark:border-slate-800 dark:bg-slate-950"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                    {item.title}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    {formatDisplayDate(item.scheduledDate)} · {displayTime(item.startTime)}–{displayTime(item.endTime)}
+                    {item.before?.scheduledDate && (
+                      <span className="ml-1 opacity-75">
+                        (từ {formatDisplayDate(item.before.scheduledDate)} {displayTime(item.before.startTime)})
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    item.op === 'CREATE'
+                      ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300'
+                  }`}
+                >
+                  {item.op === 'CREATE' ? 'Mới' : 'Đổi lịch'}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {onOpenTimetable && action.status === 'PENDING' && (
+            <button
+              type="button"
+              onClick={onOpenTimetable}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+            >
+              <CalendarClock className="h-3.5 w-3.5" strokeWidth={2} />
+              Xem trước trực tiếp trên Lưới giờ
+            </button>
+          )}
+        </div>
+      ) : creatingNote ? (
         <div className="mt-2.5 space-y-2 border-t border-slate-100 pt-2.5 text-xs text-slate-800 dark:border-slate-800 dark:text-slate-200">
           <div>
             <span className="font-medium text-slate-500 dark:text-slate-400">Tiêu đề: </span>
@@ -184,9 +247,11 @@ export function ChatActionCard({
               ? 'Thử xác nhận lại'
               : creatingNote
                 ? 'Xác nhận tạo ghi chú'
-                : creatingTask
-                  ? 'Xác nhận tạo'
-                  : 'Xác nhận sửa'}
+                : schedulePlan
+                  ? `Áp dụng lịch (${planItems.length} mục)`
+                  : creatingTask
+                    ? 'Xác nhận tạo'
+                    : 'Xác nhận sửa'}
           </button>
           <button
             type="button"

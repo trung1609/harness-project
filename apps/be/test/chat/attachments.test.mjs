@@ -31,9 +31,24 @@ test('validates magic bytes and builds Gemini parts for PNG, JPEG, WEBP, PDF, an
     { originalname: 'pic.webp', mimetype: 'image/webp', size: webpHeader.length, buffer: webpHeader },
   ]);
   assert.equal(webp.parts[0].inlineData?.mimeType, 'image/webp');
+
+  const webmAudio = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42]);
+  const wavAudio = Buffer.from('524946462400000057415645', 'hex');
+  const audio = parseUploadedAttachments([
+    { originalname: 'voice.webm', mimetype: 'audio/webm;codecs=opus', size: webmAudio.length, buffer: webmAudio },
+    { originalname: 'memo.wav', mimetype: 'audio/wav', size: wavAudio.length, buffer: wavAudio },
+  ]);
+  assert.equal(audio.parts[0].inlineData?.mimeType, 'audio/webm');
+  assert.equal(audio.parts[1].inlineData?.mimeType, 'audio/wav');
 });
 
 test('rejects spoofed MIME types, unsupported files, >2 files, NUL bytes, and >3 MB payloads', () => {
+  assert.throws(
+    () => parseUploadedAttachments([
+      { originalname: 'fake.webm', mimetype: 'audio/webm', size: 8, buffer: Buffer.from('not-webm') },
+    ]),
+    (err) => err.status === 400 || err.getStatus?.() === 400,
+  );
   assert.throws(
     () => parseUploadedAttachments([
       { originalname: 'fake.png', mimetype: 'image/png', size: 10, buffer: Buffer.from('not a png!') },

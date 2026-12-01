@@ -12,6 +12,10 @@ import type {
   SeriesEditScope,
 } from './scheduling.repository.js';
 import {
+  computeFreeSlots,
+  type FreeSlot,
+} from './free-slots.js';
+import {
   generateRecurrenceDates,
   monthStartOf,
   resolveTimetableWeekRange,
@@ -123,6 +127,31 @@ export class SchedulingService {
         subtasks: subtasksByTask.get(t.id) ?? [],
       })),
     };
+  }
+
+  async getFreeSlots(
+    ownerId: string,
+    input: {
+      dateFrom: string;
+      dateTo: string;
+      workStart?: string;
+      workEnd?: string;
+      minMinutes?: number;
+    },
+    now: Date = new Date(),
+  ): Promise<{ dateFrom: string; dateTo: string; slots: FreeSlot[] }> {
+    const dateFrom = validateScheduledDate(input.dateFrom);
+    const dateTo = validateScheduledDate(input.dateTo);
+    const tasks = await this.scheduling.listWeekTasks(ownerId, dateFrom, dateTo);
+    const slots = computeFreeSlots(tasks, {
+      dateFrom,
+      dateTo,
+      workStart: input.workStart,
+      workEnd: input.workEnd,
+      minMinutes: input.minMinutes,
+      now,
+    });
+    return { dateFrom, dateTo, slots };
   }
 
   async editSeries(

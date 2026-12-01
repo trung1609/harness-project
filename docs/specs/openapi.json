@@ -5200,6 +5200,123 @@
           }
         }
       }
+    },
+    "/insights/habits": {
+      "get": {
+        "summary": "Get 90-day habit heatmap and series streaks",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/accounts/me/focus-preferences": {
+      "get": {
+        "summary": "Get user focus and ambient audio preferences",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "summary": "Update user focus and ambient audio preferences",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/notes/{noteId}/share": {
+      "get": {
+        "summary": "Get public share status for note",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create or rotate public share token for note",
+        "responses": {
+          "201": {
+            "description": "Created"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Revoke active public share for note",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/public/notes/{token}": {
+      "get": {
+        "summary": "Resolve sanitized read-only public note",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/timetable/free-slots": {
+      "get": {
+        "summary": "Compute available free slots in Asia/Ho_Chi_Minh",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/notes/semantic-search": {
+      "get": {
+        "summary": "Hybrid semantic and keyword search across owned notes",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/notes/reindex-embeddings": {
+      "post": {
+        "summary": "Recompute missing or stale note embeddings for owner",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/notes/{noteId}/related": {
+      "get": {
+        "summary": "Get semantically or tag-related notes",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/knowledge-graph": {
+      "get": {
+        "summary": "Get owner knowledge graph nodes and edges",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {

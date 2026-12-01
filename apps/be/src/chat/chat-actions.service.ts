@@ -28,6 +28,30 @@ type NoteFields = {
   startsAt: string;
 };
 type TaskSnapshot = TaskFields & { taskId: string; seriesId: string | null };
+type SchedulePlanItem =
+  | {
+      op: 'CREATE';
+      title: string;
+      scheduledDate: string;
+      startTime: string;
+      endTime: string;
+      progress: TaskProgress;
+    }
+  | {
+      op: 'UPDATE';
+      taskId: string;
+      title: string;
+      scheduledDate: string;
+      startTime: string;
+      endTime: string;
+      progress: TaskProgress;
+      before: TaskSnapshot;
+      targetVersion: string;
+    };
+type SchedulePlanPayload = {
+  summary: string;
+  items: SchedulePlanItem[];
+};
 type ActionStatus = ChatActionView['status'];
 type ActionDetails =
   | {
@@ -40,6 +64,13 @@ type ActionDetails =
   | {
       kind: 'CREATE_NOTE';
       payload: NoteFields;
+      before_values: null;
+      target_task_id: null;
+      target_version: null;
+    }
+  | {
+      kind: 'APPLY_SCHEDULE_PLAN';
+      payload: SchedulePlanPayload;
       before_values: null;
       target_task_id: null;
       target_version: null;
@@ -64,6 +95,7 @@ type ConfirmOutcome =
 const CREATE_FIELDS = ['title', 'scheduledDate', 'startTime', 'endTime'];
 const UPDATE_FIELDS = [...CREATE_FIELDS, 'progress', 'taskId'];
 const NOTE_FIELDS = ['title', 'body', 'startsAt'];
+const PLAN_FIELDS = ['summary', 'items'];
 const RETENTION_CUTOFF = "statement_timestamp() - INTERVAL '168 hours'";
 const ACTION_SELECT = `
   id, kind, payload, before_values, target_task_id, status, expires_at, result,
@@ -111,6 +143,30 @@ function snapshot(task: TaskRecord): TaskSnapshot {
 }
 
 function view(action: ActionRow, status: ActionStatus = action.status): ChatActionView {
+  if (action.kind === 'APPLY_SCHEDULE_PLAN') {
+    const cleanItems = action.payload.items.map((item) =>
+      item.op === 'UPDATE'
+        ? {
+            op: item.op,
+            taskId: item.taskId,
+            title: item.title,
+            scheduledDate: item.scheduledDate,
+            startTime: item.startTime,
+            endTime: item.endTime,
+            progress: item.progress,
+            before: item.before,
+          }
+        : item,
+    );
+    return {
+      id: action.id,
+      kind: action.kind,
+      status,
+      before: null,
+      after: { summary: action.payload.summary, items: cleanItems },
+      expiresAt: action.expires_at.toISOString(),
+    };
+  }
   return {
     id: action.id,
     kind: action.kind,
@@ -143,7 +199,13 @@ export class ChatActionsService {
     const input = validateObject(args);
     onlyFields(
       input,
-      kind === 'CREATE_TASK' ? CREATE_FIELDS : kind === 'CREATE_NOTE' ? NOTE_FIELDS : UPDATE_FIELDS,
+      kind === 'CREATE_TASK'
+        ? CREATE_FIELDS
+        : kind === 'CREATE_NOTE'
+          ? NOTE_FIELDS
+          : kind === 'APPLY_SCHEDULE_PLAN'
+            ? PLAN_FIELDS
+            : UPDATE_FIELDS,
     );
     return this.transaction(async (client) => {
       await lockConversation(client, conversationId);
@@ -157,7 +219,9 @@ export class ChatActionsService {
         ? this.prepareCreate(input)
         : kind === 'CREATE_NOTE'
           ? this.prepareCreateNote(input)
-          : await this.prepareUpdate(client, ownerId, input);
+          : kind === 'APPLY_SCHEDULE_PLAN'
+            ? await this.prepareSchedulePlan(client, ownerId, input)
+            : await this.prepareUpdate(client, ownerId, input);
       const { rows } = await client.query<ActionRow>(
         `INSERT INTO chat_actions (
            id, owner_id, conversation_id, kind, target_task_id, target_updated_at,
@@ -225,6 +289,53 @@ export class ChatActionsService {
           body: action.payload.body,
           startsAt: new Date(action.payload.startsAt),
         });
+      } else if (action.kind === 'APPLY_SCHEDULE_PLAN') {
+        const updateItems = action.payload.items
+          .filter((item): item is Extract<SchedulePlanItem, { op: 'UPDATE' }> => item.op === 'UPDATE')
+          .sort((a, b) => a.taskId.localeCompare(b.taskId));
+        for (const item of updateItems) {
+          const target = await tasks.lockOwnedById(ownerId, item.taskId);
+          if (await this.expirePending(client, ownerId, action.id)) return { status: 'EXPIRED' };
+          if (
+            !target ||
+            target.version !== item.targetVersion ||
+            !isDeepStrictEqual(snapshot(target.task), item.before)
+          ) {
+            await client.query(
+              "UPDATE chat_actions SET status = 'STALE' WHERE owner_id = $1 AND id = $2",
+              [ownerId, action.id],
+            );
+            return { status: 'STALE' };
+          }
+        }
+        const applied: unknown[] = [];
+        let createdCount = 0;
+        let updatedCount = 0;
+        for (const item of action.payload.items) {
+          if (item.op === 'CREATE') {
+            applied.push(
+              await service.createTask(ownerId, {
+                title: item.title,
+                scheduledDate: item.scheduledDate,
+                startTime: item.startTime,
+                endTime: item.endTime,
+                progress: item.progress,
+              }),
+            );
+            createdCount += 1;
+          } else {
+            applied.push(
+              await this.applyUpdate(service, ownerId, item.taskId, {
+                title: item.title,
+                scheduledDate: item.scheduledDate,
+                startTime: item.startTime,
+                endTime: item.endTime,
+              }),
+            );
+            updatedCount += 1;
+          }
+        }
+        createdOrUpdated = { createdCount, updatedCount, items: applied };
       } else {
         createdOrUpdated = action.kind === 'CREATE_TASK'
           ? await service.createTask(ownerId, action.payload)
@@ -311,6 +422,108 @@ export class ChatActionsService {
         body,
         startsAt: parsedDate.toISOString(),
       },
+      before_values: null,
+      target_task_id: null,
+      target_version: null,
+    };
+  }
+
+  private async prepareSchedulePlan(
+    client: PoolClient,
+    ownerId: string,
+    input: Record<string, unknown>,
+  ): Promise<Extract<ActionDetails, { kind: 'APPLY_SCHEDULE_PLAN' }>> {
+    if (!Array.isArray(input.items) || input.items.length === 0 || input.items.length > 10) {
+      throw new ValidationAppException('Kế hoạch lịch cần từ 1 đến 10 công việc.');
+    }
+    const summary =
+      typeof input.summary === 'string' && input.summary.trim()
+        ? input.summary.trim().slice(0, 300)
+        : `Kế hoạch sắp xếp ${input.items.length} công việc`;
+
+    const rawItems = input.items.map((entry) => validateObject(entry));
+    const updateIds = Array.from(
+      new Set(
+        rawItems
+          .filter((item) => item.op === 'UPDATE')
+          .map((item) => validateUuid(item.taskId, 'mã công việc')),
+      ),
+    ).sort();
+
+    if (
+      updateIds.length !==
+      rawItems.filter((item) => item.op === 'UPDATE').length
+    ) {
+      throw new ValidationAppException('Mỗi công việc chỉ được xuất hiện một lần trong kế hoạch.');
+    }
+
+    const tasksRepo = new TasksRepository(client);
+    const lockedTargets = new Map<string, { task: TaskRecord; version: string }>();
+    for (const id of updateIds) {
+      const target = await tasksRepo.lockOwnedById(ownerId, id);
+      if (!target) {
+        throw new NotFoundAppException(
+          'Một công việc trong kế hoạch không còn tồn tại.',
+          'TASK_NOT_FOUND',
+        );
+      }
+      lockedTargets.set(id, target);
+    }
+
+    const normalized: SchedulePlanItem[] = [];
+    for (const raw of rawItems) {
+      onlyFields(raw, ['op', 'taskId', 'title', 'scheduledDate', 'startTime', 'endTime']);
+      if (raw.op !== 'CREATE' && raw.op !== 'UPDATE') {
+        throw new ValidationAppException('op phải là CREATE hoặc UPDATE.');
+      }
+      const scheduledDate = validateChatDate(raw.scheduledDate);
+      const slot = readSlot(raw.startTime, raw.endTime);
+
+      if (raw.op === 'CREATE') {
+        normalized.push({
+          op: 'CREATE',
+          title: readTitle(raw.title),
+          scheduledDate,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          progress: 'TODO',
+        });
+      } else {
+        const taskId = validateUuid(raw.taskId, 'mã công việc');
+        const locked = lockedTargets.get(taskId)!;
+        const before = snapshot(locked.task);
+        normalized.push({
+          op: 'UPDATE',
+          taskId,
+          title: raw.title !== undefined ? readTitle(raw.title) : before.title,
+          scheduledDate,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          progress: before.progress,
+          before,
+          targetVersion: locked.version,
+        });
+      }
+    }
+
+    // Ensure items in the proposed batch do not overlap each other on the same day.
+    const byDay = new Map<string, Array<{ start: string; end: string }>>();
+    for (const item of normalized) {
+      const list = byDay.get(item.scheduledDate) ?? [];
+      for (const prev of list) {
+        if (item.startTime < prev.end && prev.start < item.endTime) {
+          throw new ValidationAppException(
+            `Kế hoạch có hai khung giờ bị trùng nhau trong ngày ${item.scheduledDate}.`,
+          );
+        }
+      }
+      list.push({ start: item.startTime, end: item.endTime });
+      byDay.set(item.scheduledDate, list);
+    }
+
+    return {
+      kind: 'APPLY_SCHEDULE_PLAN',
+      payload: { summary, items: normalized },
       before_values: null,
       target_task_id: null,
       target_version: null,

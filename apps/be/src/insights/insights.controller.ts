@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -22,7 +23,13 @@ import {
   RolesGuard,
   type AuthenticatedRequest,
 } from '../security/guards.js';
-import { InsightsService } from './insights.service.js';
+import { InsightsService, type AmbientSoundMode } from './insights.service.js';
+
+const ALLOWED_AMBIENT_SOUNDS = new Set<AmbientSoundMode>([
+  'off',
+  'white_noise',
+  'light_rain',
+]);
 
 /**
  * Thin HTTP controller for personal productivity insights and focus session logging.
@@ -45,6 +52,64 @@ export class InsightsController {
       req.auth!.account.id,
       range === 'month' ? 'month' : 'week',
     );
+  }
+
+  @Get('insights/habits')
+  async getHabits(
+    @Req() req: AuthenticatedRequest,
+    @Query('days') daysRaw?: string,
+  ) {
+    let days = 90;
+    if (daysRaw !== undefined) {
+      const parsed = Number(daysRaw);
+      if (!Number.isInteger(parsed) || parsed < 7 || parsed > 180) {
+        throw new ValidationAppException('days must be an integer between 7 and 180');
+      }
+      days = parsed;
+    }
+    return this.insightsService.getHabitStats(req.auth!.account.id, days);
+  }
+
+  @Get('accounts/me/focus-preferences')
+  async getFocusPreferences(@Req() req: AuthenticatedRequest) {
+    return this.insightsService.getFocusPreferences(req.auth!.account.id);
+  }
+
+  @Put('accounts/me/focus-preferences')
+  async updateFocusPreferences(
+    @Req() req: AuthenticatedRequest,
+    @Body()
+    body: {
+      dailyFocusGoalMinutes?: unknown;
+      ambientSound?: unknown;
+      ambientVolume?: unknown;
+      playDuringBreak?: unknown;
+    },
+  ) {
+    if (
+      typeof body?.dailyFocusGoalMinutes !== 'number' ||
+      !Number.isInteger(body.dailyFocusGoalMinutes) ||
+      body.dailyFocusGoalMinutes < 15 ||
+      body.dailyFocusGoalMinutes > 720 ||
+      typeof body.ambientSound !== 'string' ||
+      !ALLOWED_AMBIENT_SOUNDS.has(body.ambientSound as AmbientSoundMode) ||
+      typeof body.ambientVolume !== 'number' ||
+      !Number.isInteger(body.ambientVolume) ||
+      body.ambientVolume < 0 ||
+      body.ambientVolume > 100 ||
+      typeof body.playDuringBreak !== 'boolean'
+    ) {
+      throw new ValidationAppException(
+        'dailyFocusGoalMinutes (15..720), ambientSound (off|white_noise|light_rain), ambientVolume (0..100), and playDuringBreak (boolean) are required',
+      );
+    }
+
+    return this.insightsService.updateFocusPreferences(req.auth!.account.id, {
+      dailyFocusGoalMinutes: body.dailyFocusGoalMinutes,
+      ambientSound: body.ambientSound as AmbientSoundMode,
+      ambientVolume: body.ambientVolume,
+      playDuringBreak: body.playDuringBreak,
+    });
   }
 
   @Post('focus-sessions/start')

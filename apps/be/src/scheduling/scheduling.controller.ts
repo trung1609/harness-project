@@ -73,6 +73,52 @@ export class SchedulingController {
     }
   }
 
+  @Get('timetable/free-slots')
+  async getFreeSlots(
+    @Req() req: AuthenticatedRequest,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+    @Query('workStart') workStart?: string,
+    @Query('workEnd') workEnd?: string,
+    @Query('minMinutes') minMinutesRaw?: string,
+  ) {
+    if (!dateFrom || !dateTo) {
+      throw new ValidationAppException('dateFrom and dateTo are required (YYYY-MM-DD)');
+    }
+    let minMinutes: number | undefined;
+    if (minMinutesRaw !== undefined) {
+      const parsed = Number(minMinutesRaw);
+      if (!Number.isInteger(parsed) || parsed < 15 || parsed > 480) {
+        throw new ValidationAppException('minMinutes must be an integer between 15 and 480');
+      }
+      minMinutes = parsed;
+    }
+    try {
+      return await this.schedulingService.getFreeSlots(req.auth!.account.id, {
+        dateFrom,
+        dateTo,
+        workStart: workStart?.trim() || undefined,
+        workEnd: workEnd?.trim() || undefined,
+        minMinutes,
+      });
+    } catch (error: unknown) {
+      if (
+        error instanceof InvalidScheduleDateError ||
+        error instanceof InvalidTaskSlotError ||
+        error instanceof Error
+      ) {
+        if (
+          error instanceof InvalidScheduleDateError ||
+          error instanceof InvalidTaskSlotError ||
+          error.message.includes('dateFrom')
+        ) {
+          throw new ValidationAppException(error.message);
+        }
+      }
+      throw error;
+    }
+  }
+
   @Post('task-series')
   @HttpCode(HttpStatus.CREATED)
   async createSeries(

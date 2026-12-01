@@ -13,7 +13,7 @@ export interface ChatAttachmentMeta {
 }
 export interface ChatActionView {
   id: string;
-  kind: 'CREATE_TASK' | 'UPDATE_TASK' | 'CREATE_NOTE';
+  kind: 'CREATE_TASK' | 'UPDATE_TASK' | 'CREATE_NOTE' | 'APPLY_SCHEDULE_PLAN';
   status: 'PENDING' | 'EXECUTED' | 'CANCELLED' | 'EXPIRED' | 'STALE';
   before: Record<string, unknown> | null;
   after: Record<string, unknown>;

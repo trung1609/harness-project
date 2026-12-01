@@ -53,6 +53,13 @@ export interface TimetableWeekResponse {
   tasks: TaskItem[];
 }
 
+export interface FreeSlotItem {
+  date: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+}
+
 export function createTasksApiClient(
   baseOptions: Pick<ApiFetchOptions, 'fetchImpl' | 'baseUrl' | 'cookieSource'> = {},
 ) {
@@ -60,6 +67,12 @@ export function createTasksApiClient(
     getTimetableWeek(weekStart: string) {
       return apiFetch<TimetableWeekResponse>(
         `/timetable/weeks?weekStart=${encodeURIComponent(weekStart)}`,
+        { ...baseOptions, method: 'GET' },
+      );
+    },
+    getFreeSlots(dateFrom: string, dateTo: string, minMinutes = 30) {
+      return apiFetch<{ dateFrom: string; dateTo: string; slots: FreeSlotItem[] }>(
+        `/timetable/free-slots?dateFrom=${encodeURIComponent(dateFrom)}&dateTo=${encodeURIComponent(dateTo)}&minMinutes=${minMinutes}`,
         { ...baseOptions, method: 'GET' },
       );
     },

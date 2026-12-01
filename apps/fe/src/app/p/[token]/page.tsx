@@ -1,0 +1,174 @@
+'use client';
+
+import { BookOpen, Clock, FileWarning, ListTree, Lock } from 'lucide-react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  createNotesApiClient,
+  type PublicSharedNote,
+} from '../../../features/notes/notes-api';
+import { TAG_COLOR_CLASSES } from '../../../features/tags/TagBadge';
+import type { TagColor } from '../../../features/tags/tags-api';
+import {
+  computeNoteStats,
+  extractNoteHeadings,
+  formatDateTimeVi,
+} from '../../../features/tasks/workspace-helpers';
+import { ThemeToggleButton } from '../../../features/ui/ThemeProvider';
+
+const notesApi = createNotesApiClient();
+
+export default function PublicNoteViewerPage() {
+  const params = useParams<{ token: string }>();
+  const token = params?.token ?? '';
+
+  const [note, setNote] = useState<PublicSharedNote | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+
+  useEffect(() => {
+    if (!token) {
+      return;
+    }
+    let active = true;
+    void notesApi
+      .getPublicNote(token)
+      .then((res) => {
+        if (!active) return;
+        setNote(res);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setNotFound(true);
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  const headings = useMemo(
+    () => (note ? extractNoteHeadings(note.bodyHtml) : []),
+    [note],
+  );
+  const stats = useMemo(
+    () => (note ? computeNoteStats(note.bodyHtml) : { words: 0, readingMinutes: 0 }),
+    [note],
+  );
+
+  if (loading && token) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[var(--surface-page)] p-6 text-sm text-slate-500 dark:bg-slate-950 dark:text-slate-400">
+        Đang tải ghi chú được chia sẻ...
+      </main>
+    );
+  }
+
+  if (notFound || !note || !token) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[var(--surface-page)] p-6 dark:bg-slate-950">
+        <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-[var(--surface-card)] p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+            <FileWarning className="h-6 w-6" strokeWidth={1.75} />
+          </div>
+          <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            Liên kết không tồn tại hoặc đã hết hạn
+          </h1>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+            Ghi chú này có thể đã được chủ sở hữu thu hồi quyền chia sẻ hoặc chuyển vào thùng rác.
+          </p>
+          <Link
+            href="/"
+            className="mt-5 inline-flex items-center justify-center rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+          >
+            Về trang chủ
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[var(--surface-page)] pb-20 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-[var(--surface-card-translucent)] backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
+            <Lock className="h-3.5 w-3.5" strokeWidth={2} />
+            Chia sẻ chỉ đọc
+          </span>
+
+          <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <span className="hidden items-center gap-1 sm:inline-flex">
+              <BookOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+              {stats.words} từ · {stats.readingMinutes} phút đọc
+            </span>
+            <ThemeToggleButton className="p-1.5" />
+          </div>
+        </div>
+      </header>
+
+      <main
+        className={`mx-auto px-4 py-8 sm:px-6 ${
+          headings.length > 0
+            ? 'grid max-w-5xl gap-8 lg:grid-cols-[minmax(0,1fr)_240px]'
+            : 'max-w-3xl'
+        }`}
+      >
+        <article className="rounded-3xl border border-slate-200 bg-[var(--surface-card)] p-6 shadow-xs sm:p-10 dark:border-slate-800 dark:bg-slate-900">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-50">
+            {note.title}
+          </h1>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1">
+              <Clock className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Cập nhật: {formatDateTimeVi(note.updatedAt)}
+            </span>
+            {note.tags.map((tag) => {
+              const colorClass =
+                TAG_COLOR_CLASSES[(tag.color as TagColor) ?? 'blue'] ??
+                TAG_COLOR_CLASSES.blue;
+              return (
+                <span
+                  key={tag.name}
+                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${colorClass}`}
+                >
+                  #{tag.name}
+                </span>
+              );
+            })}
+          </div>
+
+          <div
+            className="prose prose-slate mt-6 max-w-none leading-relaxed text-slate-800 dark:prose-invert dark:text-slate-200 [&_a]:text-blue-600 [&_a]:underline dark:[&_a]:text-blue-400 [&_blockquote]:my-3 [&_blockquote]:border-l-4 [&_blockquote]:border-blue-500 [&_blockquote]:bg-blue-50/50 [&_blockquote]:py-2 [&_blockquote]:pr-3 [&_blockquote]:pl-4 [&_blockquote]:italic dark:[&_blockquote]:bg-blue-950/30 [&_h1]:mt-6 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mt-5 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-4 [&_h3]:text-base [&_h3]:font-semibold [&_hr]:my-4 [&_hr]:border-slate-200 dark:[&_hr]:border-slate-800 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2.5 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-slate-100 [&_pre]:p-3.5 [&_pre]:font-mono [&_pre]:text-sm dark:[&_pre]:bg-slate-800 [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:px-3 [&_td]:py-2 dark:[&_td]:border-slate-700 [&_th]:border [&_th]:border-slate-300 [&_th]:bg-blue-50/80 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:font-semibold dark:[&_th]:border-slate-700 dark:[&_th]:bg-blue-950/50 [&_ul]:list-disc [&_ul]:pl-5"
+            dangerouslySetInnerHTML={{ __html: note.bodyHtml }}
+          />
+        </article>
+
+        {headings.length > 0 && (
+          <aside className="hidden lg:block">
+            <div className="sticky top-20 rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 dark:border-slate-800 dark:bg-slate-900">
+              <p className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                <ListTree className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" strokeWidth={2} />
+                Mục lục
+              </p>
+              <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
+                {headings.map((h, idx) => (
+                  <li
+                    key={`${h.text}-${idx}`}
+                    style={{ paddingLeft: `${(h.level - 1) * 10}px` }}
+                    className="truncate"
+                  >
+                    {h.text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </aside>
+        )}
+      </main>
+    </div>
+  );
+}

@@ -50,9 +50,16 @@ import { ExportsController } from './exports/exports.controller.js';
 import { ExportsService } from './exports/exports.service.js';
 import { InsightsController } from './insights/insights.controller.js';
 import { InsightsService } from './insights/insights.service.js';
+import { EmbeddingsService } from './notes/embeddings.service.js';
+import { KnowledgeGraphController } from './notes/knowledge-graph.controller.js';
 import { NotesController } from './notes/notes.controller.js';
 import { NotesRepository } from './notes/notes.repository.js';
 import { NotesService } from './notes/notes.service.js';
+import {
+  NoteShareController,
+  PublicNotesController,
+} from './notes/public-shares.controller.js';
+import { PublicSharesService } from './notes/public-shares.service.js';
 import { SchedulingController } from './scheduling/scheduling.controller.js';
 import { SchedulingRepository } from './scheduling/scheduling.repository.js';
 import { SchedulingService } from './scheduling/scheduling.service.js';
@@ -229,7 +236,9 @@ class AppModule implements OnModuleDestroy {
     );
 
     const tagsService = new TagsService(tagsRepo);
-    const notesService = new NotesService(notesRepo, tagsRepo);
+    const embeddingsService = new EmbeddingsService(pool);
+    const notesService = new NotesService(notesRepo, tagsRepo, embeddingsService);
+    const publicSharesService = new PublicSharesService(pool);
     const tasksService = new TasksService(tasksRepo, notesRepo, tagsRepo);
     const chatService = new ChatService(pool, redis, chatProvider ?? new GeminiAdapter({
       apiKey: process.env.GEMINI_API_KEY,
@@ -286,6 +295,9 @@ class AppModule implements OnModuleDestroy {
         HealthController,
         AuthController,
         NotesController,
+        KnowledgeGraphController,
+        NoteShareController,
+        PublicNotesController,
         TasksController,
         SchedulingController,
         SupportController,
@@ -310,7 +322,9 @@ class AppModule implements OnModuleDestroy {
         { provide: AccountRecoveryService, useValue: recoveryService },
         { provide: SessionService, useValue: sessionService },
         { provide: TagsService, useValue: tagsService },
+        { provide: EmbeddingsService, useValue: embeddingsService },
         { provide: NotesService, useValue: notesService },
+        { provide: PublicSharesService, useValue: publicSharesService },
         { provide: TasksService, useValue: tasksService },
         { provide: ChatService, useValue: chatService },
         { provide: SchedulingService, useValue: schedulingService },

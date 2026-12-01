@@ -1,4 +1,40 @@
 import { apiFetch, type ApiFetchOptions } from '../../lib/api/client';
+import type { AmbientSoundMode } from '../workspace/ambient-audio';
+
+export interface HabitSeriesSummary {
+  seriesId: string;
+  title: string;
+  recurrenceType: string;
+  scheduledCount: number;
+  doneCount: number;
+  completionRate: number;
+  currentStreak: number;
+  bestStreak: number;
+}
+
+export interface HabitHeatmapPoint {
+  date: string;
+  scheduledCount: number;
+  doneCount: number;
+  focusMinutes: number;
+}
+
+export interface HabitStatsResponse {
+  days: number;
+  startDate: string;
+  endDate: string;
+  overallStreakDays: number;
+  bestOverallStreakDays: number;
+  seriesHabits: HabitSeriesSummary[];
+  heatmap: HabitHeatmapPoint[];
+}
+
+export interface FocusPreferencesDto {
+  dailyFocusGoalMinutes: number;
+  ambientSound: AmbientSoundMode;
+  ambientVolume: number;
+  playDuringBreak: boolean;
+}
 
 export interface DailyInsightPoint {
   date: string;
@@ -86,6 +122,25 @@ export function createInsightsApiClient(
           body: { durationMinutes },
         },
       );
+    },
+    getHabits(days = 90) {
+      return apiFetch<HabitStatsResponse>(`/insights/habits?days=${days}`, {
+        ...baseOptions,
+        method: 'GET',
+      });
+    },
+    getFocusPreferences() {
+      return apiFetch<FocusPreferencesDto>('/accounts/me/focus-preferences', {
+        ...baseOptions,
+        method: 'GET',
+      });
+    },
+    updateFocusPreferences(prefs: FocusPreferencesDto) {
+      return apiFetch<FocusPreferencesDto>('/accounts/me/focus-preferences', {
+        ...baseOptions,
+        method: 'PUT',
+        body: prefs,
+      });
     },
   };
 }

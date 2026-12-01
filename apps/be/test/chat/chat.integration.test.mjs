@@ -121,3 +121,63 @@ test('multi-step tool chain resolves task lookup before proposing update and all
     await f.close();
   }
 });
+
+test('weekly review context tool succeeds with empty or range args and feeds propose_note_create', async () => {
+  let turn = 0;
+  const provider = {
+    async route() {
+      return {
+        decision: 'ALLOW',
+        request: 'Tổng kết tuần này và đề xuất tạo ghi chú Tổng kết tuần',
+        hasOutside: false,
+        mode: 'WRITE',
+      };
+    },
+    async next(contents) {
+      turn += 1;
+      if (turn === 1) {
+        const call = { name: 'get_weekly_review_context', args: { range: 'week' } };
+        return { parts: [{ functionCall: call }], calls: [call], text: '' };
+      }
+      if (turn === 2) {
+        const toolResults = JSON.stringify(contents.at(-1));
+        assert.ok(!toolResults.includes('"error"'), `Unexpected tool error: ${toolResults}`);
+        assert.ok(toolResults.includes('Việc tuần này'));
+        const call = {
+          name: 'propose_note_create',
+          args: {
+            title: 'Tổng kết tuần',
+            content: 'Đã hoàn thành: Việc tuần này',
+          },
+        };
+        return { parts: [{ functionCall: call }], calls: [call], text: '' };
+      }
+      return {
+        parts: [{ text: 'Mình đã tổng hợp và tạo bản nháp ghi chú Tổng kết tuần.' }],
+        calls: [],
+        text: 'Mình đã tổng hợp và tạo bản nháp ghi chú Tổng kết tuần.',
+      };
+    },
+    async review() {
+      return true;
+    },
+  };
+  const f = await fixture(provider);
+  try {
+    await f.pool.query(
+      `INSERT INTO tasks (id, owner_id, title, scheduled_date, start_time, end_time, progress, completed_at)
+       VALUES ($1, $2, 'Việc tuần này', (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, '09:00', '10:00', 'DONE', NOW())`,
+      [randomUUID(), f.owner],
+    );
+    const { id } = await f.chat.createConversation(f.owner);
+    const reply = await f.chat.sendMessage(f.owner, id, {
+      message: 'Tổng kết tuần này và đề xuất tạo ghi chú Tổng kết tuần.',
+      clientMessageId: randomUUID(),
+    });
+    assert.equal(reply.kind, 'ANSWER');
+    assert.equal(reply.action?.kind, 'CREATE_NOTE');
+    assert.equal(reply.action?.after?.title, 'Tổng kết tuần');
+  } finally {
+    await f.close();
+  }
+});

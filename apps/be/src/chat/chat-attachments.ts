@@ -23,7 +23,16 @@ export interface ParsedAttachments {
   digest: string;
 }
 
-const BINARY_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'application/pdf']);
+const BINARY_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'application/pdf',
+  'audio/webm',
+  'audio/mp4',
+  'audio/ogg',
+  'audio/wav',
+]);
 const TEXT_MIMES = new Set(['text/plain', 'text/markdown', 'text/csv', 'application/json']);
 const EXT_TO_TEXT_MIME: Record<string, string> = {
   '.txt': 'text/plain',
@@ -31,6 +40,13 @@ const EXT_TO_TEXT_MIME: Record<string, string> = {
   '.markdown': 'text/markdown',
   '.csv': 'text/csv',
   '.json': 'application/json',
+};
+const EXT_TO_AUDIO_MIME: Record<string, string> = {
+  '.webm': 'audio/webm',
+  '.m4a': 'audio/mp4',
+  '.mp4': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
 };
 
 function sanitizeFileName(raw: string): string {
@@ -49,8 +65,14 @@ function resolveMimeType(file: UploadedChatFile): string {
   if ((rawMime === '' || rawMime === 'application/octet-stream') && ext in EXT_TO_TEXT_MIME) {
     return EXT_TO_TEXT_MIME[ext];
   }
+  if ((rawMime === '' || rawMime === 'application/octet-stream') && ext in EXT_TO_AUDIO_MIME) {
+    return EXT_TO_AUDIO_MIME[ext];
+  }
+  if (rawMime === 'video/webm' && ext === '.webm') {
+    return 'audio/webm';
+  }
   throw new ValidationAppException(
-    `Định dạng tệp "${sanitizeFileName(file.originalname)}" không được hỗ trợ. Chỉ nhận PNG, JPEG, WEBP, PDF, TXT, MD, CSV hoặc JSON.`,
+    `Định dạng tệp "${sanitizeFileName(file.originalname)}" không được hỗ trợ. Chỉ nhận PNG, JPEG, WEBP, PDF, WEBM, M4A/MP4, OGG, WAV, TXT, MD, CSV hoặc JSON.`,
   );
 }
 
@@ -68,7 +90,20 @@ function verifyBinarySignature(mimeType: string, buf: Buffer, fileName: string):
       buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
       buf.subarray(8, 12).toString('ascii') === 'WEBP') ||
     (mimeType === 'application/pdf' &&
-      buf.subarray(0, 5).toString('ascii') === '%PDF-');
+      buf.subarray(0, 5).toString('ascii') === '%PDF-') ||
+    (mimeType === 'audio/webm' &&
+      buf.length >= 4 &&
+      buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) ||
+    (mimeType === 'audio/mp4' &&
+      buf.length >= 8 &&
+      buf.subarray(4, 8).toString('ascii') === 'ftyp') ||
+    (mimeType === 'audio/ogg' &&
+      buf.length >= 4 &&
+      buf.subarray(0, 4).toString('ascii') === 'OggS') ||
+    (mimeType === 'audio/wav' &&
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WAVE');
 
   if (!matches) {
     throw new ValidationAppException(`Nội dung tệp "${fileName}" không khớp định dạng ${mimeType}.`);

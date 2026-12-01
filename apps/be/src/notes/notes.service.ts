@@ -8,6 +8,7 @@ import {
   type TaskDisplayStatus,
   type TaskProgress,
 } from '../tasks/task-status.js';
+import type { EmbeddingsService } from './embeddings.service.js';
 import type {
   NoteRecord,
   NoteRevisionRecord,
@@ -48,6 +49,7 @@ export class NotesService {
   constructor(
     private readonly notes: NotesRepository,
     private readonly tagsRepo?: TagsRepository,
+    private readonly embeddings?: EmbeddingsService,
   ) {}
 
   private async attachTags(ownerId: string, items: NoteRecord[]): Promise<NoteView[]> {
@@ -69,6 +71,11 @@ export class NotesService {
     input: { title: string; body: string; startsAt: Date },
   ): Promise<NoteView> {
     const created = await this.notes.create(ownerId, input);
+    if (this.embeddings) {
+      void this.embeddings
+        .indexNote(ownerId, created.id, created.title, created.body)
+        .catch(() => {});
+    }
     return { ...created, tags: [] };
   }
 
@@ -109,6 +116,11 @@ export class NotesService {
     const updated = await this.notes.updateOwned(ownerId, noteId, patch);
     if (!updated) {
       throw new ResourceNotFoundError('Note');
+    }
+    if (this.embeddings && (patch.title !== undefined || patch.body !== undefined)) {
+      void this.embeddings
+        .indexNote(ownerId, updated.id, updated.title, updated.body)
+        .catch(() => {});
     }
     const [withTags] = await this.attachTags(ownerId, [updated]);
     return withTags;

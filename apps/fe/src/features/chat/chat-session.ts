@@ -16,12 +16,20 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/webp',
   'application/pdf',
+  'audio/webm',
+  'audio/mp4',
+  'audio/ogg',
+  'audio/wav',
   'text/plain',
   'text/markdown',
   'text/csv',
   'application/json',
 ]);
-const ALLOWED_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.pdf', '.txt', '.md', '.markdown', '.csv', '.json']);
+const ALLOWED_EXTENSIONS = new Set([
+  '.png', '.jpg', '.jpeg', '.webp', '.pdf',
+  '.webm', '.m4a', '.ogg', '.wav',
+  '.txt', '.md', '.markdown', '.csv', '.json',
+]);
 
 type ChatOperation = 'sending' | 'confirming' | 'canceling';
 type ChatIssue = { kind: 'request' | 'session'; message: string };
@@ -194,8 +202,12 @@ export function createChatSession(
     onNoteChanged?: () => void,
     resultId?: string,
   ) {
+    const settled = { ...action, status };
     update({
-      action: { ...action, status },
+      action: settled,
+      messages: state.messages.map((m) =>
+        m.action?.id === action.id ? { ...m, action: settled } : m,
+      ),
       executedNoteId: status === 'EXECUTED' && action.kind === 'CREATE_NOTE' ? (resultId ?? null) : null,
       operation: null,
       confirmationUncertain: false,
@@ -224,14 +236,23 @@ export function createChatSession(
       if (generation !== initialGeneration) return;
       retryMessage = null;
       const actionChanged = reply.action !== undefined && reply.action.id !== state.action?.id;
+      const retainedAction =
+        reply.action ??
+        (state.action && state.action.status === 'PENDING' ? state.action : null);
       update({
         messages: [
           ...state.messages,
-          { role: 'assistant', content: reply.reply, kind: reply.kind, sources: reply.sources },
+          {
+            role: 'assistant',
+            content: reply.reply,
+            kind: reply.kind,
+            sources: reply.sources,
+            ...(reply.action ? { action: reply.action } : {}),
+          },
         ],
-        action: reply.action ?? state.action,
-        executedNoteId: actionChanged ? null : state.executedNoteId,
-        confirmationUncertain: !actionChanged && state.confirmationUncertain,
+        action: retainedAction,
+        executedNoteId: actionChanged ? null : retainedAction ? state.executedNoteId : null,
+        confirmationUncertain: !actionChanged && retainedAction !== null && state.confirmationUncertain,
         operation: null,
         canRetry: false,
       });
