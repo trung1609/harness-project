@@ -43,7 +43,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ChangePasswordCard } from '../../features/auth/ChangePasswordCard';
 import { createAuthApiClient } from '../../features/auth/auth-api';
 import { createAuthWorkflow } from '../../features/auth/auth-state';
@@ -226,6 +226,31 @@ function WorkspaceContent() {
   }, []);
   const [notifPrefsOpen, setNotifPrefsOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    function handleOutsidePointer(event: PointerEvent) {
+      if (
+        accountMenuRef.current &&
+        event.target instanceof Node &&
+        !accountMenuRef.current.contains(event.target)
+      ) {
+        setAccountMenuOpen(false);
+      }
+    }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setAccountMenuOpen(false);
+      }
+    }
+    document.addEventListener('pointerdown', handleOutsidePointer, true);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsidePointer, true);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [accountMenuOpen]);
 
   // Archived notes & tasks state
   const [archivedPage, setArchivedPage] = useState(1);
@@ -1078,7 +1103,7 @@ function WorkspaceContent() {
             </button>
 
             {/* Unified account & settings menu across desktop and mobile */}
-            <div className="relative">
+            <div ref={accountMenuRef} className="relative">
               <button
                 type="button"
                 aria-label="Mở menu tài khoản"
@@ -1092,11 +1117,6 @@ function WorkspaceContent() {
               </button>
 
               {accountMenuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-20"
-                    onClick={() => setAccountMenuOpen(false)}
-                  />
                   <div className="animate-modal-in absolute right-0 z-30 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-[var(--surface-card)] p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                     <div className="md:hidden">
                       <button
@@ -1182,7 +1202,6 @@ function WorkspaceContent() {
                       Đăng xuất
                     </button>
                   </div>
-                </>
               )}
             </div>
           </div>
