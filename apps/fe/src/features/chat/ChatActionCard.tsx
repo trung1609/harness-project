@@ -47,7 +47,7 @@ export function ChatActionCard({
     : actionStatusLabels[action.status];
 
   return (
-    <section aria-label={creatingNote ? 'Đề xuất ghi chú' : 'Đề xuất công việc'} className="rounded-xl border border-blue-200 bg-white p-3.5 dark:border-blue-900 dark:bg-slate-900">
+    <section aria-label={creatingNote ? 'Đề xuất ghi chú' : 'Đề xuất công việc'} className="rounded-xl border border-blue-200 bg-[var(--surface-card)] p-3.5 dark:border-blue-900 dark:bg-slate-900">
       <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
         {creatingNote ? (
           <FileText aria-hidden="true" className="size-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
@@ -70,7 +70,7 @@ export function ChatActionCard({
           )}
           <div>
             <p className="mb-1 font-medium text-slate-600 dark:text-slate-300">Nội dung xem trước:</p>
-            <p className="max-h-36 overflow-y-auto rounded-lg bg-slate-50 p-2 leading-relaxed wrap-anywhere whitespace-pre-wrap text-slate-700 dark:bg-slate-950 dark:text-slate-200">
+            <p className="max-h-36 overflow-y-auto rounded-lg bg-[var(--surface-subtle)] p-2 leading-relaxed wrap-anywhere whitespace-pre-wrap text-slate-700 dark:bg-slate-950 dark:text-slate-200">
               {stripHtmlPreview(action.after.body ?? '', 1500) || '—'}
             </p>
           </div>

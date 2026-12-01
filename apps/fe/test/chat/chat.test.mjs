@@ -495,4 +495,5 @@ test('chat session persists across widget close/reload until reset and clears on
   assert.ok(panelSource.includes('session.restore()'));
   assert.ok(panelSource.includes('QUICK_PROMPTS'));
   assert.ok(panelSource.includes('calc(100vw-2rem)'));
+  assert.doesNotMatch(panelSource, /\bbg-white\b/u);
 });
