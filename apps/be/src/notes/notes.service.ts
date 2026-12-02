@@ -14,6 +14,7 @@ import type {
   NoteRevisionRecord,
   NotesRepository,
 } from './notes.repository.js';
+import type { PublicSharesService } from './public-shares.service.js';
 
 export interface NoteView extends NoteRecord {
   tags?: TagRecord[];
@@ -50,6 +51,7 @@ export class NotesService {
     private readonly notes: NotesRepository,
     private readonly tagsRepo?: TagsRepository,
     private readonly embeddings?: EmbeddingsService,
+    private readonly publicShares?: PublicSharesService,
   ) {}
 
   private async attachTags(ownerId: string, items: NoteRecord[]): Promise<NoteView[]> {
@@ -112,16 +114,22 @@ export class NotesService {
     ownerId: string,
     noteId: string,
     patch: { title?: string; body?: string; startsAt?: Date; isPinned?: boolean },
+    options?: { saveRevision?: boolean },
   ): Promise<NoteView> {
-    const updated = await this.notes.updateOwned(ownerId, noteId, patch);
+    const updated = await this.notes.updateOwned(ownerId, noteId, patch, options);
     if (!updated) {
       throw new ResourceNotFoundError('Note');
     }
-    if (this.embeddings && (patch.title !== undefined || patch.body !== undefined)) {
+    if (
+      this.embeddings &&
+      options?.saveRevision !== false &&
+      (patch.title !== undefined || patch.body !== undefined)
+    ) {
       void this.embeddings
         .indexNote(ownerId, updated.id, updated.title, updated.body)
         .catch(() => {});
     }
+    void this.publicShares?.notifyNoteChanged(noteId).catch(() => {});
     const [withTags] = await this.attachTags(ownerId, [updated]);
     return withTags;
   }
@@ -135,6 +143,7 @@ export class NotesService {
     const tag = await this.tagsRepo.findOwnedById(ownerId, tagId);
     if (!tag) throw new ResourceNotFoundError('Tag');
     await this.tagsRepo.attachToNote(ownerId, noteId, tagId);
+    void this.publicShares?.notifyNoteChanged(noteId).catch(() => {});
   }
 
   async detachTag(ownerId: string, noteId: string, tagId: string): Promise<void> {
@@ -145,6 +154,7 @@ export class NotesService {
     if (!note) throw new ResourceNotFoundError('Note');
     const removed = await this.tagsRepo.detachFromNote(ownerId, noteId, tagId);
     if (!removed) throw new ResourceNotFoundError('NoteTag');
+    void this.publicShares?.notifyNoteChanged(noteId).catch(() => {});
   }
 
   async deleteNote(
@@ -156,6 +166,7 @@ export class NotesService {
     if (!deleted) {
       throw new ResourceNotFoundError('Note');
     }
+    void this.publicShares?.notifyNoteChanged(noteId).catch(() => {});
   }
 
   async listArchivedNotes(

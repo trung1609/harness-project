@@ -558,7 +558,7 @@ export function NoteRichEditor({
             </button>
 
             {colorMenuOpen && (
-              <div className="absolute top-full left-0 z-30 mt-1.5 flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+              <div className="absolute top-full left-0 z-30 mt-1.5 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900">
                 {TEXT_COLORS.map((c) => (
                   <button
                     key={c.label}
@@ -742,7 +742,7 @@ export function NoteRichEditor({
 
             {/* Interactive Table Grid Picker */}
             {tableMenuOpen && (
-              <div className="absolute top-full right-0 z-30 mt-1.5 w-48 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+              <div className="absolute top-full left-0 z-30 mt-1.5 w-48 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-[var(--surface-card)] p-3 shadow-xl sm:left-auto sm:right-0 dark:border-slate-700 dark:bg-slate-900">
                 <p className="mb-2 flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200">
                   <span>Tạo bảng</span>
                   <span className="font-mono text-blue-600 dark:text-blue-400">
@@ -783,7 +783,7 @@ export function NoteRichEditor({
 
             {/* Link Input Popover */}
             {linkMenuOpen && (
-              <div className="absolute top-full right-0 z-30 mt-1.5 flex w-64 items-center gap-1.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+              <div className="absolute top-full left-0 z-30 mt-1.5 flex w-64 max-w-[calc(100vw-2rem)] items-center gap-1.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] p-2 shadow-xl sm:left-auto sm:right-0 dark:border-slate-700 dark:bg-slate-900">
                 <input
                   type="url"
                   value={linkUrl}
@@ -826,7 +826,7 @@ export function NoteRichEditor({
                 e.preventDefault();
                 mutateTable('addRow');
               }}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[var(--surface-card)] px-2 py-0.5 font-medium text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               <Plus className="h-3 w-3" strokeWidth={2} />
               <Rows className="h-3 w-3" strokeWidth={1.75} />
@@ -838,7 +838,7 @@ export function NoteRichEditor({
                 e.preventDefault();
                 mutateTable('addCol');
               }}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[var(--surface-card)] px-2 py-0.5 font-medium text-slate-700 hover:border-blue-400 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               <Plus className="h-3 w-3" strokeWidth={2} />
               <Columns className="h-3 w-3" strokeWidth={1.75} />
@@ -850,7 +850,7 @@ export function NoteRichEditor({
                 e.preventDefault();
                 mutateTable('delRow');
               }}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-600 hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[var(--surface-card)] px-2 py-0.5 font-medium text-slate-600 hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
               Xóa hàng
             </button>
@@ -860,7 +860,7 @@ export function NoteRichEditor({
                 e.preventDefault();
                 mutateTable('delCol');
               }}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-600 hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-[var(--surface-card)] px-2 py-0.5 font-medium text-slate-600 hover:border-rose-300 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
               Xóa cột
             </button>
@@ -890,7 +890,7 @@ export function NoteRichEditor({
         }}
         onKeyUp={syncFormatState}
         onMouseUp={syncFormatState}
-        className="min-h-[55vh] w-full min-w-0 break-words text-base leading-relaxed text-slate-800 focus:outline-none sm:min-h-[62vh] dark:text-slate-200 [&_a]:text-blue-600 [&_a]:underline dark:[&_a]:text-blue-400 [&_blockquote]:my-3 [&_blockquote]:border-l-4 [&_blockquote]:border-blue-500 [&_blockquote]:bg-blue-50/50 [&_blockquote]:py-2 [&_blockquote]:pr-3 [&_blockquote]:pl-4 [&_blockquote]:text-slate-700 [&_blockquote]:italic dark:[&_blockquote]:bg-blue-950/30 dark:[&_blockquote]:text-slate-300 [&_h1]:mt-5 [&_h1]:mb-2 [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:text-slate-900 dark:[&_h1]:text-slate-50 [&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-slate-900 dark:[&_h2]:text-slate-100 [&_h3]:mt-3 [&_h3]:mb-1.5 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:text-slate-800 dark:[&_h3]:text-slate-200 [&_hr]:my-4 [&_hr]:border-slate-200 dark:[&_hr]:border-slate-800 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-1.5 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:border [&_pre]:border-slate-200 [&_pre]:bg-slate-100 [&_pre]:p-3.5 [&_pre]:font-mono [&_pre]:text-sm dark:[&_pre]:border-slate-800 dark:[&_pre]:bg-slate-900 [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:px-3 [&_td]:py-2 [&_td]:align-top dark:[&_td]:border-slate-700 [&_th]:border [&_th]:border-slate-300 [&_th]:bg-blue-50/80 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:text-sm [&_th]:font-semibold [&_th]:text-slate-900 dark:[&_th]:border-slate-700 dark:[&_th]:bg-blue-950/50 dark:[&_th]:text-slate-100 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6"
+        className="min-h-[55vh] w-full min-w-0 break-words text-base leading-relaxed text-slate-800 focus:outline-none sm:min-h-[62vh] dark:text-slate-200 [&_a]:text-blue-600 [&_a]:underline dark:[&_a]:text-blue-400 [&_blockquote]:my-3 [&_blockquote]:border-l-4 [&_blockquote]:border-blue-500 [&_blockquote]:bg-blue-50/50 [&_blockquote]:py-2 [&_blockquote]:pr-3 [&_blockquote]:pl-4 [&_blockquote]:text-slate-700 [&_blockquote]:italic dark:[&_blockquote]:bg-blue-950/30 dark:[&_blockquote]:text-slate-300 [&_h1]:mt-5 [&_h1]:mb-2 [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:text-slate-900 dark:[&_h1]:text-slate-50 [&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:text-xl [&_h2]:font-semibold [&_h2]:text-slate-900 dark:[&_h2]:text-slate-100 [&_h3]:mt-3 [&_h3]:mb-1.5 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:text-slate-800 dark:[&_h3]:text-slate-200 [&_hr]:my-4 [&_hr]:border-slate-200 dark:[&_hr]:border-slate-800 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-1.5 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:border [&_pre]:border-slate-200 [&_pre]:bg-slate-100 [&_pre]:p-3.5 [&_pre]:font-mono [&_pre]:text-sm dark:[&_pre]:border-slate-800 dark:[&_pre]:bg-slate-900 max-md:[&_table]:block max-md:[&_table]:max-w-full max-md:[&_table]:overflow-x-auto [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:px-2 [&_td]:py-1.5 [&_td]:align-top sm:[&_td]:px-3 sm:[&_td]:py-2 dark:[&_td]:border-slate-700 [&_th]:border [&_th]:border-slate-300 [&_th]:bg-blue-50/80 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:text-sm [&_th]:font-semibold [&_th]:text-slate-900 sm:[&_th]:px-3 sm:[&_th]:py-2 dark:[&_th]:border-slate-700 dark:[&_th]:bg-blue-950/50 dark:[&_th]:text-slate-100 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-6"
       />
     </div>
   );

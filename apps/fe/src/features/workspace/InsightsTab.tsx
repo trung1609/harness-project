@@ -325,7 +325,7 @@ export function InsightsTab({
       </div>
 
       {/* Interactive Chart */}
-      <section className="rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-5 dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -336,7 +336,7 @@ export function InsightsTab({
                   : 'Những ngày có công việc / tập trung (30 ngày qua)'}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Di chuột vào từng cột để xem số liệu chi tiết của ngày hoặc tuần đó.
+              Chạm hoặc di chuột vào từng cột để xem số liệu chi tiết của ngày hoặc tuần đó.
             </p>
           </div>
 
@@ -388,37 +388,6 @@ export function InsightsTab({
                 Quá hạn
               </span>
             </div>
-
-            {activeBucket && (
-              <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50/60 p-3 text-xs sm:hidden dark:border-blue-900/60 dark:bg-blue-950/30">
-                <p className="border-b border-blue-200/70 pb-1.5 font-semibold text-slate-900 dark:border-blue-900/60 dark:text-slate-100">
-                  {activeBucket.fullLabel}
-                </p>
-                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
-                  <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
-                    <dt>Tổng việc</dt>
-                    <dd className="font-semibold">{activeBucket.total}</dd>
-                  </div>
-                  <div className="flex items-center justify-between text-blue-600 dark:text-blue-400">
-                    <dt>Đã xong</dt>
-                    <dd className="font-semibold">{activeBucket.done}</dd>
-                  </div>
-                  <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-                    <dt>Chưa xong</dt>
-                    <dd className="font-medium">{pointPending(activeBucket)}</dd>
-                  </div>
-                  <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
-                    <dt>Tập trung</dt>
-                    <dd className="font-semibold">
-                      {formatFocusDurationVi(
-                        activeBucket.focusSeconds,
-                        activeBucket.focusMinutes,
-                      )}
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-            )}
           </div>
         </div>
 
@@ -429,8 +398,8 @@ export function InsightsTab({
         ) : (
           <div className="relative pt-2 sm:pt-14">
             <div
-              className={`grid grid-cols-2 gap-2.5 sm:flex sm:items-end sm:gap-3 ${
-                buckets.length > 7 ? 'sm:overflow-x-auto sm:pb-2' : ''
+              className={`flex items-end gap-2 overflow-x-auto pb-2 sm:gap-3 ${
+                buckets.length > 7 ? '' : 'sm:overflow-visible'
               }`}
             >
               {buckets.map((bucket, idx) => {
@@ -467,8 +436,8 @@ export function InsightsTab({
                     onBlur={() =>
                       setHoveredKey((prev) => (prev === bucket.key ? null : prev))
                     }
-                    className={`relative flex flex-1 cursor-pointer flex-col items-center rounded-xl px-2 py-2 transition-colors focus:outline-none ${
-                      buckets.length > 7 ? 'sm:min-w-[64px]' : ''
+                    className={`relative flex min-w-[54px] shrink-0 cursor-pointer flex-col items-center rounded-xl px-1.5 py-2 transition-colors focus:outline-none sm:flex-1 sm:px-2 ${
+                      buckets.length > 7 ? 'sm:min-w-[64px]' : 'sm:min-w-0 sm:shrink'
                     } ${
                       isHovered
                         ? 'bg-blue-50/70 ring-1 ring-blue-200 dark:bg-blue-950/35 dark:ring-blue-800'
@@ -611,7 +580,7 @@ export function InsightsTab({
       </section>
 
       {/* Non-tech Friendly Export & Backup panel */}
-      <section className="rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-5 dark:border-slate-800 dark:bg-slate-900">
+      <section className="rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 sm:p-5 dark:border-slate-800 dark:bg-slate-900">
         <div className="mb-4">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
             <Download className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />

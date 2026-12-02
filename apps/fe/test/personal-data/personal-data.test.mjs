@@ -86,6 +86,9 @@ test('AC-01–03, AC-05–11, AC-16, AC-18: timetable week, status labels, serie
     if (url.includes('/deletions') || url.includes('/archived/permanent')) {
       return jsonRes(200, { deletedCount: 3 });
     }
+    if (url.includes('/snapshot')) {
+      return jsonRes(200, { changed: false });
+    }
     if (url.includes('/notes')) {
       return jsonRes(200, { items: [], page: 1, pageSize: 20, totalItems: 0 });
     }
@@ -165,4 +168,21 @@ test('AC-01–03, AC-05–11, AC-16, AC-18: timetable week, status labels, serie
   assert.equal(paginationMatches.length, 4);
   assert.ok(workspaceSource.includes('Xóa tất cả ghi chú'));
   assert.ok(workspaceSource.includes('Xóa tất cả công việc'));
+
+  // 8. Public note live snapshot sync helper & UI wiring
+  const syncCall = await notesApi.syncPublicNote('tok-live-1', '2026-12-02T10:00:00Z');
+  assert.deepEqual(syncCall, { changed: false });
+  const syncReq = calls.find((c) => c.url.includes('/public/notes/tok-live-1/snapshot'));
+  assert.ok(syncReq);
+  assert.equal(syncReq.method, 'GET');
+
+  const noteEditorSource = await readFile(join(ROOT_DIR, 'src/app/notes/[noteId]/page.tsx'), 'utf8');
+  assert.ok(noteEditorSource.includes('saveRevision: false'));
+  assert.ok(noteEditorSource.includes('flushLiveAutosave'));
+
+  const publicViewerSource = await readFile(join(ROOT_DIR, 'src/app/p/[token]/page.tsx'), 'utf8');
+  assert.ok(publicViewerSource.includes('EventSource'));
+  assert.ok(publicViewerSource.includes('/stream'));
+  assert.ok(publicViewerSource.includes('syncPublicNote'));
+  assert.ok(publicViewerSource.includes("err.message === 'Shared note not found'"));
 });

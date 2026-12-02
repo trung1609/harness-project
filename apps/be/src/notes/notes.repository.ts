@@ -141,8 +141,12 @@ export class NotesRepository {
     ownerId: string,
     noteId: string,
     patch: { title?: string; body?: string; startsAt?: Date; isPinned?: boolean },
+    options?: { saveRevision?: boolean },
   ): Promise<NoteRecord | null> {
-    if (patch.title !== undefined || patch.body !== undefined) {
+    if (
+      options?.saveRevision !== false &&
+      (patch.title !== undefined || patch.body !== undefined)
+    ) {
       const prev = await this.findOwnedById(ownerId, noteId);
       if (
         prev &&

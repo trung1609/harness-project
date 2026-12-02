@@ -123,6 +123,7 @@ export function createNotesApiClient(
         body?: string;
         startsAt?: string;
         isPinned?: boolean;
+        saveRevision?: boolean;
       },
     ) {
       return apiFetch<NoteItem>(`/notes/${encodeURIComponent(noteId)}`, {
@@ -204,6 +205,15 @@ export function createNotesApiClient(
     getPublicNote(token: string) {
       return apiFetch<PublicSharedNote>(
         `/public/notes/${encodeURIComponent(token)}`,
+        { ...baseOptions, method: 'GET', skipRefreshOn401: true },
+      );
+    },
+    syncPublicNote(token: string, since?: string) {
+      const query = since ? `?since=${encodeURIComponent(since)}` : '';
+      return apiFetch<
+        { changed: false } | { changed: true; note: PublicSharedNote }
+      >(
+        `/public/notes/${encodeURIComponent(token)}/snapshot${query}`,
         { ...baseOptions, method: 'GET', skipRefreshOn401: true },
       );
     },

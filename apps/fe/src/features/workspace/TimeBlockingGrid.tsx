@@ -52,13 +52,18 @@ export function TimeBlockingGrid({
     100;
 
   return (
-    <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-[var(--surface-card)] dark:border-slate-800 dark:bg-slate-900">
-      <div className="min-w-[820px]">
-        {/* Day headers */}
-        <div className="grid grid-cols-[64px_repeat(7,minmax(0,1fr))] border-b border-slate-200 bg-slate-50/90 dark:border-slate-800 dark:bg-slate-900/95">
-          <div className="border-r border-slate-200 px-2 py-3 text-center text-[11px] font-medium text-slate-400 dark:border-slate-800">
-            Giờ VN
-          </div>
+    <div className="rounded-2xl border border-slate-200 bg-[var(--surface-card)] dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5 text-[11px] text-slate-400 md:hidden dark:border-slate-800">
+        <span>Vuốt ngang để xem cả tuần</span>
+        <span>Giờ VN cố định bên trái</span>
+      </div>
+      <div className="overflow-x-auto rounded-2xl">
+        <div className="min-w-[780px] sm:min-w-[820px]">
+          {/* Day headers */}
+          <div className="grid grid-cols-[54px_repeat(7,minmax(0,1fr))] border-b border-slate-200 bg-slate-50/90 sm:grid-cols-[64px_repeat(7,minmax(0,1fr))] dark:border-slate-800 dark:bg-slate-900/95">
+            <div className="sticky left-0 z-20 border-r border-slate-200 bg-slate-50/95 px-1.5 py-3 text-center text-[11px] font-medium text-slate-400 backdrop-blur-xs sm:px-2 dark:border-slate-800 dark:bg-slate-900/95">
+              Giờ VN
+            </div>
           {dates.map((dateStr) => {
             const label = formatVietnameseDayLabel(dateStr);
             const isToday = dateStr === today;
@@ -93,10 +98,10 @@ export function TimeBlockingGrid({
         </div>
 
         {/* Hourly grid */}
-        <div className="grid grid-cols-[64px_repeat(7,minmax(0,1fr))]">
+        <div className="grid grid-cols-[54px_repeat(7,minmax(0,1fr))] sm:grid-cols-[64px_repeat(7,minmax(0,1fr))]">
           {/* Time axis */}
           <div
-            className="relative border-r border-slate-200 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-950/40"
+            className="sticky left-0 z-20 border-r border-slate-200 bg-[var(--surface-card)] backdrop-blur-xs dark:border-slate-800 dark:bg-slate-950/95"
             style={{ height: `${TOTAL_HEIGHT_PX}px` }}
           >
             {HOURS.map((hour, idx) => (
@@ -242,6 +247,7 @@ export function TimeBlockingGrid({
             );
           })}
         </div>
+      </div>
       </div>
     </div>
   );

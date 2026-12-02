@@ -237,8 +237,13 @@ class AppModule implements OnModuleDestroy {
 
     const tagsService = new TagsService(tagsRepo);
     const embeddingsService = new EmbeddingsService(pool);
-    const notesService = new NotesService(notesRepo, tagsRepo, embeddingsService);
     const publicSharesService = new PublicSharesService(pool);
+    const notesService = new NotesService(
+      notesRepo,
+      tagsRepo,
+      embeddingsService,
+      publicSharesService,
+    );
     const tasksService = new TasksService(tasksRepo, notesRepo, tagsRepo);
     const chatService = new ChatService(pool, redis, chatProvider ?? new GeminiAdapter({
       apiKey: process.env.GEMINI_API_KEY,
