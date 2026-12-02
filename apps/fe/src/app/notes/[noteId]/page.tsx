@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChatPanel } from '../../../features/chat/ChatPanel';
 import { NoteRichEditor } from '../../../features/notes/NoteRichEditor';
 import { NOTE_TEMPLATES } from '../../../features/notes/note-templates';
@@ -79,6 +79,7 @@ function NoteEditorContent() {
   const [timestamp, setTimestamp] = useState<string>(() => new Date().toISOString());
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [focusMode, setFocusMode] = useState(false);
@@ -93,6 +94,11 @@ function NoteEditorContent() {
   const [shareBusy, setShareBusy] = useState(false);
   const editorContainerRef = useRef<HTMLDivElement | null>(null);
   const titleInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const lastSyncedRef = useRef<{ title: string; body: string }>({ title: '', body: '' });
+  const latestDraftRef = useRef<{ title: string; body: string }>({ title: '', body: '' });
+  const autosaveInFlightRef = useRef(false);
+  const autosaveTimerRef = useRef<number | null>(null);
+  const loadedNoteRef = useRef(false);
 
   useEffect(() => {
     const el = titleInputRef.current;
@@ -123,6 +129,9 @@ function NoteEditorContent() {
     ])
       .then(([note, linked, related]) => {
         if (!active) return;
+        loadedNoteRef.current = true;
+        lastSyncedRef.current = { title: note.title.trim(), body: note.body };
+        latestDraftRef.current = { title: note.title, body: note.body };
         setTitle(note.title);
         setBody(note.body);
         setAppliedTemplateId(null);
@@ -144,6 +153,70 @@ function NoteEditorContent() {
       active = false;
     };
   }, [isNew, noteId]);
+
+  const flushLiveAutosave = useCallback(async () => {
+    if (isNew || !loadedNoteRef.current || autosaveInFlightRef.current) return;
+    autosaveInFlightRef.current = true;
+    try {
+      let syncedAny = false;
+      for (let i = 0; i < 6; i += 1) {
+        const draftTitle = latestDraftRef.current.title.trim();
+        const draftBody = latestDraftRef.current.body;
+        if (!draftTitle) break;
+        if (
+          draftTitle === lastSyncedRef.current.title &&
+          draftBody === lastSyncedRef.current.body
+        ) {
+          break;
+        }
+        if (!syncedAny) {
+          setSyncStatus('saving');
+        }
+        const updated = await notesApi.updateNote(noteId, {
+          title: draftTitle,
+          body: draftBody,
+          saveRevision: false,
+        });
+        lastSyncedRef.current = { title: draftTitle, body: draftBody };
+        setTimestamp(updated.updatedAt);
+        syncedAny = true;
+      }
+      if (syncedAny) {
+        setSyncStatus('saved');
+      }
+    } catch {
+      setSyncStatus('error');
+    } finally {
+      autosaveInFlightRef.current = false;
+    }
+  }, [isNew, noteId]);
+
+  useEffect(() => {
+    latestDraftRef.current = { title, body };
+    if (isNew || loading || !loadedNoteRef.current) return;
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    if (
+      trimmed === lastSyncedRef.current.title &&
+      body === lastSyncedRef.current.body
+    ) {
+      return;
+    }
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+    }
+    autosaveTimerRef.current = window.setTimeout(() => {
+      autosaveTimerRef.current = null;
+      void flushLiveAutosave();
+    }, 350);
+
+    return () => {
+      if (autosaveTimerRef.current !== null) {
+        window.clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+    };
+  }, [body, flushLiveAutosave, isNew, loading, title]);
 
   const headings = useMemo(() => extractNoteHeadings(body), [body]);
   const stats = useMemo(() => computeNoteStats(body), [body]);
@@ -271,11 +344,14 @@ function NoteEditorContent() {
     if (isNew) return;
     try {
       const updated = await notesApi.restoreRevision(noteId, revisionId);
+      lastSyncedRef.current = { title: updated.title.trim(), body: updated.body };
+      latestDraftRef.current = { title: updated.title, body: updated.body };
       setTitle(updated.title);
       setBody(updated.body);
       setAppliedTemplateId('restored');
       setTemplateApplyCount((c) => c + 1);
       setTimestamp(updated.updatedAt);
+      setSyncStatus('saved');
       setRevisionsOpen(false);
       toast.success('Đã khôi phục phiên bản ghi chú.');
     } catch (err: unknown) {
@@ -287,6 +363,10 @@ function NoteEditorContent() {
     if (!title.trim()) {
       toast.error('Vui lòng nhập tiêu đề ghi chú.');
       return;
+    }
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
     }
     setErrorMsg(null);
     setSaving(true);
@@ -302,8 +382,11 @@ function NoteEditorContent() {
         const updated = await notesApi.updateNote(noteId, {
           title: title.trim(),
           body,
+          saveRevision: true,
         });
+        lastSyncedRef.current = { title: title.trim(), body };
         setTimestamp(updated.updatedAt);
+        setSyncStatus('saved');
         toast.success('Đã cập nhật ghi chú.');
         router.push('/workspace?tab=notes');
       }
@@ -347,6 +430,23 @@ function NoteEditorContent() {
               <BookOpen className="h-3 w-3" strokeWidth={1.75} />
               {stats.words} từ · {stats.readingMinutes} phút đọc
             </span>
+            {!isNew && syncStatus !== 'idle' && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                  syncStatus === 'error'
+                    ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300'
+                    : syncStatus === 'saving'
+                      ? 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                }`}
+              >
+                {syncStatus === 'saving'
+                  ? 'Đang đồng bộ...'
+                  : syncStatus === 'error'
+                    ? 'Lỗi đồng bộ'
+                    : 'Đã lưu tự động'}
+              </span>
+            )}
           </div>
 
           <div className="flex min-w-0 items-center gap-1 sm:gap-2">
@@ -713,7 +813,7 @@ function NoteEditorContent() {
               </button>
             </div>
             <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
-              Bất kỳ ai có liên kết đều có thể đọc nội dung ghi chú này (không thấy ghi chú khác hay công việc của bạn).
+              Bất kỳ ai có liên kết đều có thể đọc ghi chú này và tự động nhận cập nhật trực tiếp mỗi khi bạn chỉnh sửa.
             </p>
 
             {shareStatus?.active && (
@@ -731,7 +831,7 @@ function NoteEditorContent() {
                       type="text"
                       readOnly
                       value={generatedShareUrl}
-                      className="flex-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-800 dark:border-blue-800 dark:bg-slate-900 dark:text-slate-100"
+                      className="flex-1 rounded-lg border border-blue-200 bg-[var(--surface-input)] px-2.5 py-1.5 font-mono text-[11px] text-slate-800 dark:border-blue-800 dark:bg-slate-900 dark:text-slate-100"
                     />
                     <button
                       type="button"

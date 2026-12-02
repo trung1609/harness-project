@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import type { Pool } from 'pg';
 import {
   NotFoundAppException,
@@ -29,6 +30,17 @@ export interface PublicNoteView {
   tags: Array<{ name: string; color: string }>;
 }
 
+export type PublicShareLiveEvent =
+  | { type: 'note_update'; note: PublicNoteView }
+  | { type: 'share_revoked' };
+
+interface ResolvedShareRow {
+  shareId: string;
+  ownerId: string;
+  noteId: string;
+  note: PublicNoteView;
+}
+
 function hashToken(rawToken: string): string {
   return createHash('sha256').update(rawToken, 'utf8').digest('hex');
 }
@@ -51,7 +63,11 @@ export function sanitizePublicHtml(rawHtml: string): string {
  * Service for creating, revoking, and resolving read-only public note share links.
  */
 export class PublicSharesService {
-  constructor(private readonly pool: Pool) {}
+  private readonly liveEvents = new EventEmitter();
+
+  constructor(private readonly pool: Pool) {
+    this.liveEvents.setMaxListeners(0);
+  }
 
   private async assertOwnedActiveNote(ownerId: string, noteId: string): Promise<void> {
     const res = await this.pool.query<{ id: string }>(
@@ -119,10 +135,11 @@ export class PublicSharesService {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query(
+      const revokedRows = await client.query<{ id: string }>(
         `UPDATE note_public_shares
          SET revoked_at = $3
-         WHERE owner_id = $1 AND note_id = $2 AND revoked_at IS NULL`,
+         WHERE owner_id = $1 AND note_id = $2 AND revoked_at IS NULL
+         RETURNING id`,
         [ownerId, noteId, now],
       );
       const inserted = await client.query<{ created_at: Date }>(
@@ -133,6 +150,9 @@ export class PublicSharesService {
         [shareId, ownerId, noteId, tokenHash, expiresAt, now],
       );
       await client.query('COMMIT');
+      for (const row of revokedRows.rows) {
+        this.liveEvents.emit(`share_revoke:${row.id}`);
+      }
       return {
         shareId,
         token,
@@ -154,13 +174,81 @@ export class PublicSharesService {
     now: Date = new Date(),
   ): Promise<{ revoked: boolean }> {
     await this.assertOwnedActiveNote(ownerId, noteId);
-    const res = await this.pool.query(
+    const res = await this.pool.query<{ id: string }>(
       `UPDATE note_public_shares
        SET revoked_at = $3
-       WHERE owner_id = $1 AND note_id = $2 AND revoked_at IS NULL`,
+       WHERE owner_id = $1 AND note_id = $2 AND revoked_at IS NULL
+       RETURNING id`,
       [ownerId, noteId, now],
     );
+    for (const row of res.rows) {
+      this.liveEvents.emit(`share_revoke:${row.id}`);
+    }
     return { revoked: (res.rowCount ?? 0) > 0 };
+  }
+
+  private async loadTagsForNote(
+    ownerId: string,
+    noteId: string,
+  ): Promise<Array<{ name: string; color: string }>> {
+    const tagsRes = await this.pool.query<{ name: string; color: string }>(
+      `SELECT t.name, t.color
+       FROM note_tags nt
+       JOIN tags t ON t.owner_id = nt.owner_id AND t.id = nt.tag_id
+       WHERE nt.owner_id = $1 AND nt.note_id = $2
+       ORDER BY t.name ASC`,
+      [ownerId, noteId],
+    );
+    return tagsRes.rows;
+  }
+
+  private async resolvePublicNoteSnapshot(
+    rawToken: string,
+    now: Date = new Date(),
+  ): Promise<ResolvedShareRow> {
+    const token = rawToken.trim();
+    if (!/^[A-Za-z0-9_-]{24,128}$/u.test(token)) {
+      throw new NotFoundAppException('Shared note not found');
+    }
+
+    const tokenHash = hashToken(token);
+    const res = await this.pool.query<{
+      share_id: string;
+      owner_id: string;
+      note_id: string;
+      title: string;
+      body: string;
+      starts_at: Date;
+      updated_at: Date;
+    }>(
+      `SELECT s.id AS share_id, s.owner_id, s.note_id, n.title, n.body, n.starts_at, n.updated_at
+       FROM note_public_shares s
+       JOIN notes n ON n.owner_id = s.owner_id AND n.id = s.note_id
+       WHERE s.token_hash = $1
+         AND s.revoked_at IS NULL
+         AND (s.expires_at IS NULL OR s.expires_at > $2::timestamptz)
+         AND n.deleted_at IS NULL`,
+      [tokenHash, now],
+    );
+
+    const row = res.rows[0];
+    if (!row) {
+      throw new NotFoundAppException('Shared note not found');
+    }
+
+    const tags = await this.loadTagsForNote(row.owner_id, row.note_id);
+    return {
+      shareId: row.share_id,
+      ownerId: row.owner_id,
+      noteId: row.note_id,
+      note: {
+        title: row.title,
+        bodyHtml: sanitizePublicHtml(row.body),
+        startsAt: row.starts_at.toISOString(),
+        updatedAt: row.updated_at.toISOString(),
+        tags,
+      },
+    };
   }
 
   async resolvePublicNote(
@@ -200,21 +288,104 @@ export class PublicSharesService {
       throw new NotFoundAppException('Shared note not found');
     }
 
-    const tagsRes = await this.pool.query<{ name: string; color: string }>(
-      `SELECT t.name, t.color
-       FROM note_tags nt
-       JOIN tags t ON t.owner_id = nt.owner_id AND t.id = nt.tag_id
-       WHERE nt.owner_id = $1 AND nt.note_id = $2
-       ORDER BY t.name ASC`,
-      [row.owner_id, row.note_id],
-    );
+    const tags = await this.loadTagsForNote(row.owner_id, row.note_id);
 
     return {
       title: row.title,
       bodyHtml: sanitizePublicHtml(row.body),
       startsAt: row.starts_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
-      tags: tagsRes.rows,
+      tags,
+    };
+  }
+
+  async checkPublicNoteSync(
+    rawToken: string,
+    sinceIso?: string,
+    now: Date = new Date(),
+  ): Promise<{ changed: false } | { changed: true; note: PublicNoteView }> {
+    const resolved = await this.resolvePublicNoteSnapshot(rawToken, now);
+    if (sinceIso && sinceIso === resolved.note.updatedAt) {
+      return { changed: false };
+    }
+    return { changed: true, note: resolved.note };
+  }
+
+  async notifyNoteChanged(noteId: string, now: Date = new Date()): Promise<void> {
+    const hasNoteListeners = this.liveEvents.listenerCount(`note:${noteId}`) > 0;
+    if (!hasNoteListeners) return;
+
+    const res = await this.pool.query<{
+      owner_id: string;
+      title: string;
+      body: string;
+      starts_at: Date;
+      updated_at: Date;
+    }>(
+      `SELECT n.owner_id, n.title, n.body, n.starts_at, n.updated_at
+       FROM note_public_shares s
+       JOIN notes n ON n.owner_id = s.owner_id AND n.id = s.note_id
+       WHERE s.note_id = $1
+         AND s.revoked_at IS NULL
+         AND (s.expires_at IS NULL OR s.expires_at > $2::timestamptz)
+         AND n.deleted_at IS NULL
+       LIMIT 1`,
+      [noteId, now],
+    );
+
+    const row = res.rows[0];
+    if (!row) {
+      this.liveEvents.emit(`note:${noteId}`, {
+        type: 'share_revoked',
+      } satisfies PublicShareLiveEvent);
+      return;
+    }
+
+    const tags = await this.loadTagsForNote(row.owner_id, noteId);
+    this.liveEvents.emit(`note:${noteId}`, {
+      type: 'note_update',
+      note: {
+        title: row.title,
+        bodyHtml: sanitizePublicHtml(row.body),
+        startsAt: row.starts_at.toISOString(),
+        updatedAt: row.updated_at.toISOString(),
+        tags,
+      },
+    } satisfies PublicShareLiveEvent);
+  }
+
+  async subscribeToToken(
+    rawToken: string,
+    onEvent: (event: PublicShareLiveEvent) => void,
+    now: Date = new Date(),
+  ): Promise<{
+    initial: PublicNoteView;
+    shareId: string;
+    noteId: string;
+    unsubscribe: () => void;
+  }> {
+    const resolved = await this.resolvePublicNoteSnapshot(rawToken, now);
+    const noteChannel = `note:${resolved.noteId}`;
+    const revokeChannel = `share_revoke:${resolved.shareId}`;
+
+    const onNoteEvent = (event: PublicShareLiveEvent) => {
+      onEvent(event);
+    };
+    const onShareRevoked = () => {
+      onEvent({ type: 'share_revoked' });
+    };
+
+    this.liveEvents.on(noteChannel, onNoteEvent);
+    this.liveEvents.on(revokeChannel, onShareRevoked);
+
+    return {
+      initial: resolved.note,
+      shareId: resolved.shareId,
+      noteId: resolved.noteId,
+      unsubscribe: () => {
+        this.liveEvents.off(noteChannel, onNoteEvent);
+        this.liveEvents.off(revokeChannel, onShareRevoked);
+      },
     };
   }
 }

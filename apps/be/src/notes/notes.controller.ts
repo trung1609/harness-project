@@ -40,6 +40,7 @@ interface UpdateNoteBody {
   body?: unknown;
   startsAt?: unknown;
   isPinned?: unknown;
+  saveRevision?: unknown;
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -273,12 +274,20 @@ export class NotesController {
       }
       patch.isPinned = body.isPinned;
     }
+    let saveRevision = true;
+    if (body?.saveRevision !== undefined) {
+      if (typeof body.saveRevision !== 'boolean') {
+        throw new ValidationAppException('saveRevision must be a boolean');
+      }
+      saveRevision = body.saveRevision;
+    }
 
     try {
       return await this.notesService.updateNote(
         req.auth!.account.id,
         noteId,
         patch,
+        { saveRevision },
       );
     } catch (error: unknown) {
       if (error instanceof ResourceNotFoundError) {

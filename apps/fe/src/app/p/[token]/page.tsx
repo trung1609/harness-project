@@ -3,11 +3,12 @@
 import { BookOpen, Clock, FileWarning, ListTree, Lock } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createNotesApiClient,
   type PublicSharedNote,
 } from '../../../features/notes/notes-api';
+import { ApiError } from '../../../lib/api/client';
 import { TAG_COLOR_CLASSES } from '../../../features/tags/TagBadge';
 import type { TagColor } from '../../../features/tags/tags-api';
 import {
@@ -26,6 +27,12 @@ export default function PublicNoteViewerPage() {
   const [note, setNote] = useState<PublicSharedNote | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [liveState, setLiveState] = useState<'connecting' | 'live' | 'polling'>('connecting');
+  const [justUpdated, setJustUpdated] = useState(false);
+
+  const latestSignatureRef = useRef('');
+  const latestUpdatedAtRef = useRef('');
+  const flashTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!token) {
@@ -36,6 +43,8 @@ export default function PublicNoteViewerPage() {
       .getPublicNote(token)
       .then((res) => {
         if (!active) return;
+        latestUpdatedAtRef.current = res.updatedAt;
+        latestSignatureRef.current = `${res.updatedAt}:${res.title.length}:${res.bodyHtml.length}:${res.tags.length}`;
         setNote(res);
         setLoading(false);
       })
@@ -48,6 +57,100 @@ export default function PublicNoteViewerPage() {
       active = false;
     };
   }, [token]);
+
+  const hasNote = note !== null;
+
+  useEffect(() => {
+    if (!token || !hasNote || notFound) return;
+
+    let active = true;
+    let source: EventSource | null = null;
+    let pollTimer: number | null = null;
+
+    const applyUpdatedNote = (next: PublicSharedNote) => {
+      if (!active) return;
+      const sig = `${next.updatedAt}:${next.title.length}:${next.bodyHtml.length}:${next.tags.length}`;
+      if (sig === latestSignatureRef.current) return;
+      latestSignatureRef.current = sig;
+      latestUpdatedAtRef.current = next.updatedAt;
+      setNote(next);
+      setJustUpdated(true);
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+      }
+      flashTimerRef.current = window.setTimeout(() => {
+        if (active) setJustUpdated(false);
+      }, 2500);
+    };
+
+    const runSnapshotSync = async () => {
+      if (!active) return;
+      try {
+        const res = await notesApi.syncPublicNote(
+          token,
+          latestUpdatedAtRef.current || undefined,
+        );
+        if (!active) return;
+        if (res.changed) {
+          applyUpdatedNote(res.note);
+        }
+      } catch (err: unknown) {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 404) {
+          setNote(null);
+          setNotFound(true);
+        }
+      }
+    };
+
+    if (typeof EventSource !== 'undefined') {
+      source = new EventSource(
+        `/api/v1/public/notes/${encodeURIComponent(token)}/stream`,
+      );
+      source.addEventListener('open', () => {
+        if (active) setLiveState('live');
+      });
+      source.addEventListener('note_update', (event) => {
+        if (!active) return;
+        setLiveState('live');
+        try {
+          const parsed = JSON.parse((event as MessageEvent<string>).data) as PublicSharedNote;
+          applyUpdatedNote(parsed);
+        } catch {
+          // Ignore malformed SSE payload
+        }
+      });
+      source.addEventListener('share_revoked', () => {
+        if (!active) return;
+        source?.close();
+        setNote(null);
+        setNotFound(true);
+      });
+      source.onerror = () => {
+        if (active) setLiveState('polling');
+      };
+    }
+
+    pollTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      // Poll faster while SSE is reconnecting, and gently every 8s as safety net
+      if (!source || source.readyState !== EventSource.OPEN) {
+        void runSnapshotSync();
+      }
+    }, 1500);
+
+    return () => {
+      active = false;
+      source?.close();
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (flashTimerRef.current !== null) {
+        window.clearTimeout(flashTimerRef.current);
+        flashTimerRef.current = null;
+      }
+    };
+  }, [hasNote, notFound, token]);
 
   const headings = useMemo(
     () => (note ? extractNoteHeadings(note.bodyHtml) : []),
@@ -94,10 +197,34 @@ export default function PublicNoteViewerPage() {
     <div className="min-h-screen bg-[var(--surface-page)] pb-20 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-[var(--surface-card-translucent)] backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
-            <Lock className="h-3.5 w-3.5" strokeWidth={2} />
-            Chia sẻ chỉ đọc
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
+              <Lock className="h-3.5 w-3.5" strokeWidth={2} />
+              Chia sẻ chỉ đọc
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                justUpdated
+                  ? 'border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-200'
+                  : liveState === 'live'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/80 dark:bg-emerald-950/50 dark:text-emerald-300'
+                    : 'border-slate-200 bg-[var(--surface-card)] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  liveState === 'live'
+                    ? 'animate-pulse bg-emerald-500'
+                    : 'bg-blue-500'
+                }`}
+              />
+              {justUpdated
+                ? 'Vừa cập nhật'
+                : liveState === 'live'
+                  ? 'Đang đồng bộ trực tiếp'
+                  : 'Tự động cập nhật'}
+            </span>
+          </div>
 
           <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
             <span className="hidden items-center gap-1 sm:inline-flex">
