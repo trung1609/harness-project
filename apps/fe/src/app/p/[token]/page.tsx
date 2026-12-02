@@ -67,6 +67,9 @@ export default function PublicNoteViewerPage() {
     let source: EventSource | null = null;
     let pollTimer: number | null = null;
 
+    let snapshotUnsupported = false;
+    let lastFallbackPollMs = 0;
+
     const applyUpdatedNote = (next: PublicSharedNote) => {
       if (!active) return;
       const sig = `${next.updatedAt}:${next.title.length}:${next.bodyHtml.length}:${next.tags.length}`;
@@ -86,6 +89,15 @@ export default function PublicNoteViewerPage() {
     const runSnapshotSync = async () => {
       if (!active) return;
       try {
+        if (snapshotUnsupported) {
+          const now = Date.now();
+          if (now - lastFallbackPollMs < 4000) return;
+          lastFallbackPollMs = now;
+          const fallbackNote = await notesApi.getPublicNote(token);
+          if (!active) return;
+          applyUpdatedNote(fallbackNote);
+          return;
+        }
         const res = await notesApi.syncPublicNote(
           token,
           latestUpdatedAtRef.current || undefined,
@@ -97,8 +109,14 @@ export default function PublicNoteViewerPage() {
       } catch (err: unknown) {
         if (!active) return;
         if (err instanceof ApiError && err.status === 404) {
-          setNote(null);
-          setNotFound(true);
+          if (err.message === 'Shared note not found') {
+            setNote(null);
+            setNotFound(true);
+          } else {
+            // Older BE instance without /snapshot route yet: fall back cleanly
+            snapshotUnsupported = true;
+            lastFallbackPollMs = Date.now();
+          }
         }
       }
     };

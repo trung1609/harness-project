@@ -184,4 +184,5 @@ test('AC-01–03, AC-05–11, AC-16, AC-18: timetable week, status labels, serie
   assert.ok(publicViewerSource.includes('EventSource'));
   assert.ok(publicViewerSource.includes('/stream'));
   assert.ok(publicViewerSource.includes('syncPublicNote'));
+  assert.ok(publicViewerSource.includes("err.message === 'Shared note not found'"));
 });
