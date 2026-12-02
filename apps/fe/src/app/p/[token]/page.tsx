@@ -214,14 +214,15 @@ export default function PublicNoteViewerPage() {
   return (
     <div className="min-h-screen bg-[var(--surface-page)] pb-20 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-[var(--surface-card-translucent)] backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
-              <Lock className="h-3.5 w-3.5" strokeWidth={2} />
-              Chia sẻ chỉ đọc
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+            <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 sm:gap-1.5 sm:px-3 sm:text-xs dark:border-blue-800 dark:bg-blue-950/70 dark:text-blue-300">
+              <Lock className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" strokeWidth={2} />
+              <span className="sm:hidden">Chỉ đọc</span>
+              <span className="hidden sm:inline">Chia sẻ chỉ đọc</span>
             </span>
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors sm:text-xs ${
                 justUpdated
                   ? 'border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-200'
                   : liveState === 'live'
@@ -255,14 +256,39 @@ export default function PublicNoteViewerPage() {
       </header>
 
       <main
-        className={`mx-auto px-4 py-8 sm:px-6 ${
+        className={`mx-auto px-3 py-5 sm:px-6 sm:py-8 ${
           headings.length > 0
-            ? 'grid max-w-5xl gap-8 lg:grid-cols-[minmax(0,1fr)_240px]'
+            ? 'grid max-w-5xl gap-5 lg:grid-cols-[minmax(0,1fr)_240px] lg:gap-8'
             : 'max-w-3xl'
         }`}
       >
-        <article className="rounded-3xl border border-slate-200 bg-[var(--surface-card)] p-6 shadow-xs sm:p-10 dark:border-slate-800 dark:bg-slate-900">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-50">
+        {headings.length > 0 && (
+          <details className="rounded-2xl border border-slate-200 bg-[var(--surface-card)] px-4 py-3 lg:hidden dark:border-slate-800 dark:bg-slate-900">
+            <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <ListTree className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" strokeWidth={2} />
+                Mục lục ({headings.length})
+              </span>
+              <span className="text-[11px] font-medium normal-case text-blue-600 dark:text-blue-400">
+                Xem nhanh
+              </span>
+            </summary>
+            <ul className="mt-2.5 space-y-1.5 border-t border-slate-100 pt-2.5 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300">
+              {headings.map((h, idx) => (
+                <li
+                  key={`mobile-${h.text}-${idx}`}
+                  style={{ paddingLeft: `${(h.level - 1) * 10}px` }}
+                  className="truncate"
+                >
+                  {h.text}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
+        <article className="min-w-0 rounded-2xl border border-slate-200 bg-[var(--surface-card)] p-4 shadow-xs sm:rounded-3xl sm:p-8 lg:p-10 dark:border-slate-800 dark:bg-slate-900">
+          <h1 className="break-words text-xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-50">
             {note.title}
           </h1>
 
@@ -287,7 +313,7 @@ export default function PublicNoteViewerPage() {
           </div>
 
           <div
-            className="prose prose-slate mt-6 max-w-none leading-relaxed text-slate-800 dark:prose-invert dark:text-slate-200 [&_a]:text-blue-600 [&_a]:underline dark:[&_a]:text-blue-400 [&_blockquote]:my-3 [&_blockquote]:border-l-4 [&_blockquote]:border-blue-500 [&_blockquote]:bg-blue-50/50 [&_blockquote]:py-2 [&_blockquote]:pr-3 [&_blockquote]:pl-4 [&_blockquote]:italic dark:[&_blockquote]:bg-blue-950/30 [&_h1]:mt-6 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mt-5 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-4 [&_h3]:text-base [&_h3]:font-semibold [&_hr]:my-4 [&_hr]:border-slate-200 dark:[&_hr]:border-slate-800 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2.5 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-slate-100 [&_pre]:p-3.5 [&_pre]:font-mono [&_pre]:text-sm dark:[&_pre]:bg-slate-800 [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:px-3 [&_td]:py-2 dark:[&_td]:border-slate-700 [&_th]:border [&_th]:border-slate-300 [&_th]:bg-blue-50/80 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:font-semibold dark:[&_th]:border-slate-700 dark:[&_th]:bg-blue-950/50 [&_ul]:list-disc [&_ul]:pl-5"
+            className="prose prose-slate mt-5 max-w-none break-words leading-relaxed text-slate-800 sm:mt-6 dark:prose-invert dark:text-slate-200 [&_a]:text-blue-600 [&_a]:underline dark:[&_a]:text-blue-400 [&_blockquote]:my-3 [&_blockquote]:border-l-4 [&_blockquote]:border-blue-500 [&_blockquote]:bg-blue-50/50 [&_blockquote]:py-2 [&_blockquote]:pr-3 [&_blockquote]:pl-4 [&_blockquote]:italic dark:[&_blockquote]:bg-blue-950/30 [&_h1]:mt-6 [&_h1]:text-xl [&_h1]:font-bold [&_h2]:mt-5 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-4 [&_h3]:text-base [&_h3]:font-semibold [&_hr]:my-4 [&_hr]:border-slate-200 dark:[&_hr]:border-slate-800 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2.5 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-slate-100 [&_pre]:p-3.5 [&_pre]:font-mono [&_pre]:text-sm dark:[&_pre]:bg-slate-800 max-md:[&_table]:block max-md:[&_table]:max-w-full max-md:[&_table]:overflow-x-auto [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:px-2 [&_td]:py-1.5 sm:[&_td]:px-3 sm:[&_td]:py-2 dark:[&_td]:border-slate-700 [&_th]:border [&_th]:border-slate-300 [&_th]:bg-blue-50/80 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-semibold sm:[&_th]:px-3 sm:[&_th]:py-2 dark:[&_th]:border-slate-700 dark:[&_th]:bg-blue-950/50 [&_ul]:list-disc [&_ul]:pl-5"
             dangerouslySetInnerHTML={{ __html: note.bodyHtml }}
           />
         </article>

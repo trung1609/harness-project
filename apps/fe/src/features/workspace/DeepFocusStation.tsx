@@ -527,7 +527,7 @@ export function DeepFocusStation({
               className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                 autoCycle
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  : 'border-slate-200 bg-[var(--surface-card)] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
               }`}
             >
               <RefreshCw className="h-3.5 w-3.5" strokeWidth={2} />
@@ -542,7 +542,7 @@ export function DeepFocusStation({
               className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                 tabAlertEnabled
                   ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300'
-                  : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                  : 'border-slate-200 bg-[var(--surface-card)] text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
               }`}
             >
               <AlertTriangle className="h-3.5 w-3.5" strokeWidth={2} />
@@ -563,7 +563,7 @@ export function DeepFocusStation({
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
                 dndEnabled
                   ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  : 'border-slate-200 bg-[var(--surface-card)] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
               }`}
             >
               {dndEnabled ? (
@@ -583,7 +583,7 @@ export function DeepFocusStation({
               type="button"
               onClick={() => void handleToggleBrowserFullscreen()}
               title={isFullscreen ? 'Thoát chế độ toàn màn hình trình duyệt (F)' : 'Phóng to toàn màn hình trình duyệt (F)'}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               {isFullscreen ? (
                 <>
@@ -601,7 +601,7 @@ export function DeepFocusStation({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[var(--surface-card)] px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               <Shrink className="h-3.5 w-3.5" strokeWidth={2} />
               Thu nhỏ
@@ -620,7 +620,7 @@ export function DeepFocusStation({
 
         {/* Daily Focus Goal Progress Strip */}
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-2.5 dark:border-slate-800/80">
-          <div className="flex min-w-[220px] flex-1 items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:min-w-[220px] sm:gap-3">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
               <Target className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" strokeWidth={2} />
               Mục tiêu hôm nay:{' '}
@@ -665,7 +665,7 @@ export function DeepFocusStation({
       {/* Main Content */}
       <main className="mx-auto grid w-full max-w-6xl flex-1 gap-5 overflow-y-auto p-4 sm:p-6 lg:grid-cols-[1.15fr_0.85fr]">
         {/* Left: Session Goal + Timer + Break Guide + Ambient Sound Mixer */}
-        <section className="flex flex-col justify-between gap-4 rounded-3xl border border-slate-200 bg-[var(--surface-card)] p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <section className="flex flex-col justify-between gap-4 rounded-3xl border border-slate-200 bg-[var(--surface-card)] p-4 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900">
           <div>
             {/* 1-Line Session Goal */}
             <div className="mb-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60">

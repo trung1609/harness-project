@@ -1387,7 +1387,7 @@ function WorkspaceContent() {
         </div>
       </header>
 
-      <main className="mx-auto w-full min-w-0 max-w-screen-2xl overflow-x-clip px-3 py-4 sm:px-6 sm:py-7">
+      <main className="mx-auto w-full min-w-0 max-w-screen-2xl overflow-x-clip px-3 pt-4 pb-24 sm:px-6 sm:pt-7 md:pb-7">
         {/* Desktop tabs & task filter */}
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
           <div className="hidden max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:block">
@@ -1604,75 +1604,81 @@ function WorkspaceContent() {
                 </h1>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+              <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setTimetableMode('columns')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                        timetableMode === 'columns'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      <Columns3 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      Cột ngày
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTimetableMode('grid')}
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                        timetableMode === 'grid'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      Lưới giờ
+                    </button>
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => setTimetableMode('columns')}
-                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                      timetableMode === 'columns'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
-                    }`}
+                    onClick={() => {
+                      const dates = weekData?.dates ?? [];
+                      const rangeText =
+                        dates.length >= 2
+                          ? `từ ${dates[0]} đến ${dates[dates.length - 1]}`
+                          : 'trong tuần này';
+                      chatPanelRef.current?.openWithPrompt(
+                        `Kiểm tra công việc quá hạn và đề xuất sắp xếp lại vào khoảng trống ${rangeText} (nếu không có việc quá hạn hãy liệt kê các khung giờ trống nổi bật).`,
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 sm:px-3 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300"
                   >
-                    <Columns3 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    Cột ngày
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTimetableMode('grid')}
-                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                      timetableMode === 'grid'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
-                    }`}
-                  >
-                    <LayoutGrid className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    Lưới giờ
+                    <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Lập lịch AI
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    const dates = weekData?.dates ?? [];
-                    const rangeText =
-                      dates.length >= 2
-                        ? `từ ${dates[0]} đến ${dates[dates.length - 1]}`
-                        : 'trong tuần này';
-                    chatPanelRef.current?.openWithPrompt(
-                      `Kiểm tra công việc quá hạn và đề xuất sắp xếp lại vào khoảng trống ${rangeText} (nếu không có việc quá hạn hãy liệt kê các khung giờ trống nổi bật).`,
-                    );
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300"
-                >
-                  <Sparkles className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  Lập lịch AI
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setWeekStart(currentVietnamMonday())}
-                  className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300"
-                >
-                  Tuần này
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWeekStart((w) => shiftDate(w, -7))}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[var(--surface-card)] px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                >
-                  <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
-                  <span className="hidden sm:inline">Tuần trước</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWeekStart((w) => shiftDate(w, 7))}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[var(--surface-card)] px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                >
-                  <span className="hidden sm:inline">Tuần sau</span>
-                  <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-                </button>
+                <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 p-0.5 dark:border-slate-700 dark:bg-slate-800/70">
+                  <button
+                    type="button"
+                    aria-label="Tuần trước"
+                    onClick={() => setWeekStart((w) => shiftDate(w, -7))}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-[var(--surface-card)] dark:text-slate-200 dark:hover:bg-slate-700"
+                  >
+                    <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
+                    <span className="hidden lg:inline">Tuần trước</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWeekStart(currentVietnamMonday())}
+                    className="rounded-md bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/70 dark:text-blue-300"
+                  >
+                    Tuần này
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Tuần sau"
+                    onClick={() => setWeekStart((w) => shiftDate(w, 7))}
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-[var(--surface-card)] dark:text-slate-200 dark:hover:bg-slate-700"
+                  >
+                    <span className="hidden lg:inline">Tuần sau</span>
+                    <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
+                  </button>
+                </div>
               </div>
             </section>
 
@@ -1687,8 +1693,8 @@ function WorkspaceContent() {
                 onSelectTask={(task) => void openTaskDrawer(task)}
               />
             ) : (
-              <div className="w-full max-w-full overflow-x-auto pb-2">
-                <section className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-4 xl:min-w-[1260px] xl:grid-cols-7">
+              <div className="w-full max-w-full">
+                <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
                   {(weekData?.dates ?? []).map((dateStr) => {
                     const dayTasks = visibleWeekTasks.filter(
                       (t) => t.scheduledDate === dateStr,
@@ -2573,7 +2579,7 @@ function WorkspaceContent() {
         {/* ARCHIVE TAB */}
         {tab === 'archive' && (
           <section className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[var(--surface-card)] px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[var(--surface-card)] px-4 py-3.5 sm:px-5 sm:py-4 dark:border-slate-800 dark:bg-slate-900">
               <div>
                 <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
                   <Archive className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />
@@ -2676,7 +2682,7 @@ function WorkspaceContent() {
             />
 
             {/* Archived Tasks Section */}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[var(--surface-card)] px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[var(--surface-card)] px-4 py-3.5 sm:px-5 sm:py-4 dark:border-slate-800 dark:bg-slate-900">
               <div>
                 <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100">
                   <CheckSquare className="h-4 w-4 text-blue-600 dark:text-blue-400" strokeWidth={1.75} />

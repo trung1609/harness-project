@@ -449,7 +449,7 @@ function NoteEditorContent() {
             )}
           </div>
 
-          <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <ThemeToggleButton className="p-1.5" />
             {!isNew && (
               <>
@@ -535,7 +535,7 @@ function NoteEditorContent() {
       </header>
 
       <main
-        className={`mx-auto px-4 py-5 sm:px-6 sm:py-8 ${
+        className={`mx-auto px-3 py-4 sm:px-6 sm:py-8 ${
           focusMode ? 'max-w-3xl' : 'grid max-w-6xl gap-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-8'
         }`}
       >
