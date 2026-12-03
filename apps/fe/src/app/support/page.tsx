@@ -21,6 +21,7 @@ import {
   type EvidenceViewResponse,
   type SupportRequestItem,
 } from '../../features/support/support-api';
+import { formatDateTimeVi } from '../../features/tasks/workspace-helpers';
 import { ThemeToggleButton } from '../../features/ui/ThemeProvider';
 
 const supportApi = createSupportApiClient();
@@ -390,7 +391,7 @@ export default function SupportPage() {
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                       <span>
-                        Gửi lúc: {new Date(item.submittedAt).toLocaleString('vi-VN')}
+                        Gửi lúc: {formatDateTimeVi(item.submittedAt)}
                       </span>
                       <button
                         type="button"

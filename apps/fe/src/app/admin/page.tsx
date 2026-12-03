@@ -32,6 +32,7 @@ import {
   type EvidenceViewResponse,
   type SupportRequestItem,
 } from '../../features/support/support-api';
+import { formatDateTimeVi } from '../../features/tasks/workspace-helpers';
 import { ThemeToggleButton } from '../../features/ui/ThemeProvider';
 import { ApiError } from '../../lib/api/client';
 
@@ -75,10 +76,7 @@ function requestStateBadgeClass(state: SupportRequestItem['state']): string {
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return '';
-  return new Date(iso).toLocaleString('vi-VN', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  });
+  return formatDateTimeVi(iso);
 }
 
 export default function AdminPage() {

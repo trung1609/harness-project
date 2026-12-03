@@ -60,6 +60,20 @@ function formatViDate(dateStr: string): string {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
+const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+function formatViDateTime(input: Date | string): string {
+  const date = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(date.getTime())) return String(input);
+  const vn = new Date(date.getTime() + VIETNAM_OFFSET_MS);
+  const dd = String(vn.getUTCDate()).padStart(2, '0');
+  const mm = String(vn.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = vn.getUTCFullYear();
+  const hh = String(vn.getUTCHours()).padStart(2, '0');
+  const min = String(vn.getUTCMinutes()).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+}
+
 function formatStatusVi(
   displayStatus: string,
   lateDays: number,
@@ -172,25 +186,20 @@ export class ExportsService {
     return data.items
       .map(
         (n) =>
-          `# ${n.title}\n\n_Cập nhật: ${new Date(n.updatedAt).toISOString()}_\n\n${n.markdown || '(Trống)'}`,
+          `# ${n.title}\n\n_Cập nhật: ${formatViDateTime(n.updatedAt)}_\n\n${n.markdown || '(Trống)'}`,
       )
       .join('\n\n---\n\n');
   }
 
   async exportNotesWordDoc(ownerId: string): Promise<string> {
     const data = await this.exportNotesJson(ownerId);
-    const exportedLabel = new Date().toLocaleString('vi-VN', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-    });
+    const exportedLabel = formatViDateTime(new Date());
     const sections =
       data.items.length === 0
         ? '<p>Chưa có ghi chú nào.</p>'
         : data.items
             .map((note, idx) => {
-              const updatedLabel = new Date(note.updatedAt).toLocaleString(
-                'vi-VN',
-                { timeZone: 'Asia/Ho_Chi_Minh' },
-              );
+              const updatedLabel = formatViDateTime(note.updatedAt);
               return `<div class="card">
                 <h2>${idx + 1}. ${escapeHtml(note.title)}${note.isPinned ? ' (Đã ghim)' : ''}</h2>
                 <p class="meta">Cập nhật: ${escapeHtml(updatedLabel)}</p>
