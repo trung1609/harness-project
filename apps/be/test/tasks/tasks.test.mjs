@@ -280,7 +280,11 @@ test('AC-01, AC-02, AC-04, AC-10, AC-11, AC-16, AC-18: tasks status, Vietnam mid
     assert.ok(csvTasks.startsWith('\uFEFF'));
     assert.ok(csvTasks.includes('Morning Focus'));
 
-    const reportDoc = await exportsService.exportProductivityReportDoc(ownerA, 'week');
+    const reportDoc = await exportsService.exportProductivityReportDoc(
+      ownerA,
+      'week',
+      new Date('2026-11-28T12:00:00+07:00'),
+    );
     assert.ok(reportDoc.includes('Báo cáo năng suất cá nhân'));
     assert.ok(reportDoc.includes('Morning Focus'));
 
