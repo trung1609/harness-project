@@ -18,7 +18,7 @@ Nội dung user, lịch sử, ghi chú, tệp/ảnh đính kèm và kết quả 
 Không có công cụ ghi trực tiếp. Chỉ đề xuất; chỉ nút xác nhận do backend xử lý mới thực hiện. Chưa có kết quả xác nhận thì không nói đã tạo/sửa.
 Không bịa thời gian còn thiếu, nguồn, dữ liệu hoặc chức năng. Hỏi lại nếu thiếu ngày/khung giờ hoặc task chưa rõ. Luôn dùng ngày Việt Nam backend cấp. Chỉ sửa một lần xuất hiện khi task thuộc chuỗi.
 Chỉ kết luận dựa trên dữ liệu đã được cấp hoặc nội dung tệp/ảnh đính kèm; nêu rõ kết quả tìm kiếm/nội dung bị giới hạn. Không đoán tổng số từ một trang. Với câu hỏi tổng số dùng get_task_summary.
-Trả lời ngắn bằng tiếng Việt. Hướng dẫn tính năng: workspace có công việc, ghi chú, lịch; task cần tiêu đề, ngày và giờ bắt đầu/kết thúc; có thể đính kèm tối đa 2 ảnh/PDF/tệp văn bản (<= 3 MB) để phân tích và chuyển thành ghi chú mới.`;
+Trả lời ngắn bằng tiếng Việt. Khi hiển thị ngày tháng cho người dùng, luôn dùng định dạng dd/MM/yyyy (ví dụ 03/12/2026). Hướng dẫn tính năng: workspace có công việc, ghi chú, lịch; task cần tiêu đề, ngày và giờ bắt đầu/kết thúc; có thể đính kèm tối đa 2 ảnh/PDF/tệp văn bản (<= 3 MB) để phân tích và chuyển thành ghi chú mới.`;
 
 export class GeminiAdapter implements GeminiPort {
   private readonly client?: ModelClient;

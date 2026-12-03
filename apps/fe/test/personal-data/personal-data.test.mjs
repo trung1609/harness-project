@@ -45,6 +45,12 @@ test('AC-01–03, AC-05–11, AC-16, AC-18: timetable week, status labels, serie
   );
   assert.equal(helpersMod.shiftDate('2026-12-28', 7), '2027-01-04');
   assert.equal(helpersMod.formatDisplayDate('2026-11-23'), '23/11/2026');
+  assert.equal(helpersMod.formatDisplayDate('2026-12-03T08:30:00Z'), '03/12/2026');
+  assert.equal(helpersMod.parseDisplayDateToIso('03/12/2026'), '2026-12-03');
+  assert.equal(helpersMod.parseDisplayDateToIso('3/12/2026'), '2026-12-03');
+  assert.equal(helpersMod.parseDisplayDateToIso('29/02/2024'), '2024-02-29');
+  assert.equal(helpersMod.parseDisplayDateToIso('29/02/2026'), null);
+  assert.equal(helpersMod.parseDisplayDateToIso('31/04/2026'), null);
 
   // 2. Status labels (early/late completion, overdue, before start)
   assert.equal(helpersMod.formatTaskStatusLabel('NOT_STARTED', 0), 'Chưa tới giờ');
@@ -185,4 +191,11 @@ test('AC-01–03, AC-05–11, AC-16, AC-18: timetable week, status labels, serie
   assert.ok(publicViewerSource.includes('/stream'));
   assert.ok(publicViewerSource.includes('syncPublicNote'));
   assert.ok(publicViewerSource.includes("err.message === 'Shared note not found'"));
+
+  // 9. Locale-independent dd/MM/yyyy date picker replaces native browser type="date" inputs
+  assert.ok(!workspaceSource.includes('type="date"'));
+  assert.equal((workspaceSource.match(/<DateInputVi\b/g) ?? []).length, 3);
+  const dateInputSource = await readFile(join(ROOT_DIR, 'src/features/ui/DateInputVi.tsx'), 'utf8');
+  assert.ok(dateInputSource.includes("placeholder = 'dd/MM/yyyy'"));
+  assert.ok(!/\bbg-white\b/.test(dateInputSource));
 });

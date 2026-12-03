@@ -38,12 +38,51 @@ const WEEKDAY_NAMES = [
 ];
 
 /**
- * Formats YYYY-MM-DD into dd/MM/yyyy for display.
+ * Formats YYYY-MM-DD (or ISO date prefix) into dd/MM/yyyy for display.
  */
 export function formatDisplayDate(dateStr: string): string {
-  const [y, m, d] = dateStr.split('-');
-  if (!y || !m || !d) return dateStr;
-  return `${d}/${m}/${y}`;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr.trim());
+  if (!match) return dateStr;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+/**
+ * Parses a user-entered dd/MM/yyyy (or d/M/yyyy, dd-MM-yyyy, YYYY-MM-DD) date into strict YYYY-MM-DD.
+ * Returns null if the calendar date is invalid.
+ */
+export function parseDisplayDateToIso(rawInput: string): string | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+
+  let day: number;
+  let month: number;
+  let year: number;
+
+  const viMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(trimmed);
+  if (viMatch) {
+    day = Number(viMatch[1]);
+    month = Number(viMatch[2]);
+    year = Number(viMatch[3]);
+  } else {
+    const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (!isoMatch) return null;
+    year = Number(isoMatch[1]);
+    month = Number(isoMatch[2]);
+    day = Number(isoMatch[3]);
+  }
+
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() + 1 !== month ||
+    dt.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 /**

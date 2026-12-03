@@ -93,6 +93,7 @@ import {
   stripHtmlPreview,
   todayVietnamDate,
 } from '../../features/tasks/workspace-helpers';
+import { DateInputVi } from '../../features/ui/DateInputVi';
 import { useTheme } from '../../features/ui/ThemeProvider';
 import { useToast, useToastDnd } from '../../features/ui/ToastProvider';
 import { CommandPalette } from '../../features/workspace/CommandPalette';
@@ -1639,7 +1640,7 @@ function WorkspaceContent() {
                       const dates = weekData?.dates ?? [];
                       const rangeText =
                         dates.length >= 2
-                          ? `từ ${dates[0]} đến ${dates[dates.length - 1]}`
+                          ? `từ ${formatDisplayDate(dates[0])} đến ${formatDisplayDate(dates[dates.length - 1])}`
                           : 'trong tuần này';
                       chatPanelRef.current?.openWithPrompt(
                         `Kiểm tra công việc quá hạn và đề xuất sắp xếp lại vào khoảng trống ${rangeText} (nếu không có việc quá hạn hãy liệt kê các khung giờ trống nổi bật).`,
@@ -2990,11 +2991,11 @@ function WorkspaceContent() {
                 <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                   Ngày thực hiện
                 </label>
-                <input
-                  type="date"
+                <DateInputVi
+                  ariaLabel="Ngày thực hiện"
                   required
                   value={taskDate}
-                  onChange={(e) => setTaskDate(e.target.value)}
+                  onChange={setTaskDate}
                   className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
@@ -3083,11 +3084,12 @@ function WorkspaceContent() {
                       <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                         Đến ngày (tùy chọn)
                       </label>
-                      <input
-                        type="date"
+                      <DateInputVi
+                        ariaLabel="Đến ngày lặp lại"
+                        align="right"
                         min={taskDate}
                         value={recurrenceUntil}
-                        onChange={(e) => setRecurrenceUntil(e.target.value)}
+                        onChange={setRecurrenceUntil}
                         className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
                     </div>
@@ -3149,11 +3151,11 @@ function WorkspaceContent() {
                 <label className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
                   Ngày thực hiện
                 </label>
-                <input
-                  type="date"
+                <DateInputVi
+                  ariaLabel="Ngày thực hiện"
                   required
                   value={editDate}
-                  onChange={(e) => setEditDate(e.target.value)}
+                  onChange={setEditDate}
                   className="w-full rounded-lg border border-slate-300 bg-[var(--surface-card)] px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>

@@ -26,6 +26,12 @@ function toVietnamClock(now: Date): { dateStr: string; hour: number } {
   };
 }
 
+function formatViDate(dateStr: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr.trim());
+  if (!match) return dateStr;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
 /**
  * Manages user email notification preferences and dispatches idempotent daily digests and task reminders.
  */
@@ -220,12 +226,13 @@ export class RemindersService {
       const lines = tasksRes.rows.map(
         (t) => `- ${t.start_time.slice(0, 5)}–${t.end_time.slice(0, 5)}: ${t.title}`,
       );
-      const body = `Chào buổi sáng,\n\nBạn có ${tasksRes.rows.length} công việc dự kiến hôm nay (${dateStr}):\n${lines.join('\n')}`;
+      const displayDate = formatViDate(dateStr);
+      const body = `Chào buổi sáng,\n\nBạn có ${tasksRes.rows.length} công việc dự kiến hôm nay (${displayDate}):\n${lines.join('\n')}`;
 
       try {
         await this.mailSender.sendSupportNotification(
           sub.email,
-          `Tóm tắt công việc ngày ${dateStr}`,
+          `Tóm tắt công việc ngày ${displayDate}`,
           body,
         );
         await this.markJobStatus(claimed, 'SENT');
@@ -283,7 +290,7 @@ export class RemindersService {
       );
       if (!claimed) continue;
 
-      const body = `Nhắc nhở: "${item.title}" sẽ bắt đầu lúc ${item.start_time.slice(0, 5)} – ${item.end_time.slice(0, 5)} ngày ${item.scheduled_date} (giờ Việt Nam).`;
+      const body = `Nhắc nhở: "${item.title}" sẽ bắt đầu lúc ${item.start_time.slice(0, 5)} – ${item.end_time.slice(0, 5)} ngày ${formatViDate(item.scheduled_date)} (giờ Việt Nam).`;
       try {
         await this.mailSender.sendSupportNotification(
           item.email,
@@ -345,7 +352,7 @@ export class RemindersService {
       );
       if (!claimed) continue;
 
-      const body = `Nhắc nhở sắp hết hạn: Công việc "${item.title}" chưa hoàn thành và sẽ kết thúc lúc ${item.end_time.slice(0, 5)} ngày ${item.scheduled_date} (còn dưới ${item.due_reminder_minutes} phút, giờ Việt Nam).`;
+      const body = `Nhắc nhở sắp hết hạn: Công việc "${item.title}" chưa hoàn thành và sẽ kết thúc lúc ${item.end_time.slice(0, 5)} ngày ${formatViDate(item.scheduled_date)} (còn dưới ${item.due_reminder_minutes} phút, giờ Việt Nam).`;
       try {
         await this.mailSender.sendSupportNotification(
           item.email,
