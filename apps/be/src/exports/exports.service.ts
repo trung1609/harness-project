@@ -283,9 +283,10 @@ export class ExportsService {
   async exportProductivityReportDoc(
     ownerId: string,
     range: 'week' | 'month' = 'week',
+    now: Date = new Date(),
   ): Promise<string> {
     const insightsService = new InsightsService(this.pool);
-    const summary = await insightsService.getInsights(ownerId, range);
+    const summary = await insightsService.getInsights(ownerId, range, now);
 
     const tasksRes = await this.pool.query<{
       title: string;
@@ -313,7 +314,6 @@ export class ExportsService {
       [ownerId, summary.startDate, summary.endDate],
     );
 
-    const now = new Date();
     const taskRowsHtml =
       tasksRes.rows.length === 0
         ? '<tr><td colspan="5">Chưa có công việc nào trong khoảng thời gian này.</td></tr>'
