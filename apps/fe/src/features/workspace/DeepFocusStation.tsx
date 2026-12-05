@@ -15,6 +15,7 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  Music,
   Pause,
   Play,
   Plus,
@@ -45,6 +46,11 @@ import {
   type AmbientSoundMode,
 } from './ambient-audio';
 import { FocusBreakGuide } from './FocusBreakGuide';
+import {
+  FOCUS_MEDIA_VISIBLE_KEY,
+  type SavedFocusMediaItem,
+} from './focus-media-links';
+import { FocusMediaPanel } from './FocusMediaPanel';
 import type { TimerMode } from './focus-timer-state';
 import { WheelMinutePicker, type TimerAdjustStyle } from './WheelMinutePicker';
 
@@ -97,6 +103,7 @@ interface DeepFocusStationProps {
   onUpdateDailyFocusGoal?: (minutes: number) => void;
   wrapUpSummary?: WrapUpSummary | null;
   onDismissWrapUp?: () => void;
+  onExternalMediaChange?: (media: SavedFocusMediaItem | null) => void;
 }
 
 const SOUND_PRESETS: Array<{
@@ -194,6 +201,7 @@ export function DeepFocusStation({
   onUpdateDailyFocusGoal,
   wrapUpSummary = null,
   onDismissWrapUp,
+  onExternalMediaChange,
 }: DeepFocusStationProps) {
   const [notesState, setNotesState] = useState<{
     taskId: string;
@@ -216,6 +224,12 @@ export function DeepFocusStation({
   const [savingWrapUp, setSavingWrapUp] = useState(false);
   const [tabAlertEnabled, setTabAlertEnabled] = useState(true);
   const [localAdjustStyle, setLocalAdjustStyle] = useState<TimerAdjustStyle>('stepper');
+  const [showMediaPanel, setShowMediaPanel] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem(FOCUS_MEDIA_VISIBLE_KEY) !== '0';
+  });
+  const [activeExternalMedia, setActiveExternalMedia] =
+    useState<SavedFocusMediaItem | null>(null);
   const [tabWarning, setTabWarning] = useState<{
     awaySeconds: number;
     awayCount: number;
@@ -239,6 +253,18 @@ export function DeepFocusStation({
       // Ignore storage quota issues.
     }
   }, [sessionGoal]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(
+        FOCUS_MEDIA_VISIBLE_KEY,
+        showMediaPanel ? '1' : '0',
+      );
+    } catch {
+      // Ignore storage quota issues.
+    }
+  }, [showMediaPanel]);
 
   const selectedTask = tasks.find((t) => t.id === activeTaskId) ?? null;
   const linkedNotes =
@@ -306,6 +332,14 @@ export function DeepFocusStation({
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [open, running, tabAlertEnabled, viewMode]);
+
+  const handleActiveMediaChange = useCallback(
+    (media: SavedFocusMediaItem | null) => {
+      setActiveExternalMedia(media);
+      onExternalMediaChange?.(media);
+    },
+    [onExternalMediaChange],
+  );
 
   const handleToggleBrowserFullscreen = useCallback(async () => {
     if (typeof document === 'undefined') return;
@@ -393,7 +427,8 @@ export function DeepFocusStation({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
-  if (!open) return null;
+  const keepMediaAlive = Boolean(activeExternalMedia);
+  if (!open && !keepMediaAlive) return null;
 
   const isLongBreakActive = completedFocusCycles > 0 && completedFocusCycles % 4 === 0;
   const effectiveBreakLabel = isLongBreakActive ? longBreakMinutes : breakMinutes;
@@ -505,13 +540,19 @@ export function DeepFocusStation({
 
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Không gian Tập trung sâu"
-      className="fixed inset-0 z-50 flex flex-col bg-slate-50/95 backdrop-blur-md dark:bg-slate-950/95"
+      role={open ? 'dialog' : undefined}
+      aria-modal={open ? true : undefined}
+      aria-label={open ? 'Không gian Tập trung sâu' : undefined}
+      aria-hidden={!open || undefined}
+      className={
+        open
+          ? 'fixed inset-0 z-50 flex flex-col bg-slate-50/95 backdrop-blur-md dark:bg-slate-950/95'
+          : 'pointer-events-none fixed -left-[9999px] top-0 h-[240px] w-[360px] overflow-hidden opacity-0'
+      }
     >
       {/* Top Bar */}
-      <header className="border-b border-slate-200 bg-[var(--surface-card)] px-4 py-3 sm:px-6 dark:border-slate-800 dark:bg-slate-900">
+      {open ? (
+        <header className="border-b border-slate-200 bg-[var(--surface-card)] px-4 py-3 sm:px-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white">
@@ -539,6 +580,31 @@ export function DeepFocusStation({
                 {activeSoundBadgeLabel(ambientPrefs.mode)}
               </span>
             )}
+
+            <button
+              type="button"
+              onClick={() => setShowMediaPanel((v) => !v)}
+              aria-pressed={showMediaPanel}
+              title={
+                showMediaPanel
+                  ? 'Ẩn khung nhạc (nhạc vẫn chạy ngầm)'
+                  : 'Hiện khung nhạc YouTube / Spotify'
+              }
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                showMediaPanel || activeExternalMedia
+                  ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                  : 'border-slate-200 bg-[var(--surface-card)] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              <Music className="h-3.5 w-3.5" strokeWidth={2} />
+              <span>Nhạc ngoài</span>
+              {!showMediaPanel && activeExternalMedia && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-blue-900/70 dark:text-blue-200">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-blue-600 dark:bg-blue-400" />
+                  Đang phát
+                </span>
+              )}
+            </button>
 
             <button
               type="button"
@@ -682,10 +748,18 @@ export function DeepFocusStation({
           )}
         </div>
       </header>
+      ) : null}
 
       {/* Main Content */}
-      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-5 overflow-y-auto p-4 sm:p-6 lg:grid-cols-[1.15fr_0.85fr]">
+      <main
+        className={`mx-auto grid w-full flex-1 gap-5 overflow-y-auto p-4 sm:p-6 ${
+          showMediaPanel
+            ? 'max-w-[1520px] lg:grid-cols-[1.05fr_0.95fr] xl:grid-cols-[1fr_0.85fr_1.05fr]'
+            : 'max-w-6xl lg:grid-cols-[1.15fr_0.85fr]'
+        }`}
+      >
         {/* Left: Session Goal + Timer + Break Guide + Ambient Sound Mixer */}
+        {open ? (
         <section className="flex flex-col justify-between gap-4 rounded-3xl border border-slate-200 bg-[var(--surface-card)] p-4 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900">
           <div>
             {/* 1-Line Session Goal */}
@@ -1190,8 +1264,10 @@ export function DeepFocusStation({
             </div>
           </div>
         </section>
+        ) : null}
 
         {/* Right: Active Task + Subtasks + Linked Notes */}
+        {open ? (
         <section className="flex flex-col gap-4 rounded-3xl border border-slate-200 bg-[var(--surface-card)] p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div>
             <label
@@ -1349,6 +1425,14 @@ export function DeepFocusStation({
             </div>
           )}
         </section>
+        ) : null}
+
+        {/* Third Column: External Music (kept mounted offscreen when hidden so audio continues) */}
+        <FocusMediaPanel
+          hidden={!open || !showMediaPanel}
+          onHide={() => setShowMediaPanel(false)}
+          onActiveMediaChange={handleActiveMediaChange}
+        />
       </main>
     </div>
   );

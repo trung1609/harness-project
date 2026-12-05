@@ -214,3 +214,114 @@ test('setSlotTargetMinutes updates idle slot duration and DeepFocusStation suppo
   assert.ok(widgetSource.includes('onChangeTargetMinutes={setTargetMinutes}'));
   assert.ok(widgetSource.includes('onChangeAdjustStyle={setAdjustStyle}'));
 });
+
+test('parseFocusMediaUrl validates YouTube/Spotify allowlist and upsertFocusMediaItem deduplicates favorites', async () => {
+  const mediaSource = await readFile(
+    new URL('../../src/features/workspace/focus-media-links.ts', import.meta.url),
+    'utf8',
+  );
+  const { outputText } = ts.transpileModule(mediaSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const mod = { exports: {} };
+  new Function('module', 'exports', outputText)(mod, mod.exports);
+  const {
+    parseFocusMediaUrl,
+    upsertFocusMediaItem,
+    isSpotifyCompactEmbed,
+    clampFocusMediaVolume,
+    buildYouTubeCommandPayload,
+  } = mod.exports;
+
+  const ytWatch = parseFocusMediaUrl('https://www.youtube.com/watch?v=jfKfPfyJRdk');
+  assert.equal(ytWatch.ok, true);
+  assert.equal(ytWatch.data.provider, 'youtube');
+  assert.equal(
+    ytWatch.data.embedUrl,
+    'https://www.youtube-nocookie.com/embed/jfKfPfyJRdk?rel=0&enablejsapi=1',
+  );
+
+  const ytShort = parseFocusMediaUrl('youtu.be/5qap5aO4i9A');
+  assert.equal(ytShort.ok, true);
+  assert.equal(
+    ytShort.data.embedUrl,
+    'https://www.youtube-nocookie.com/embed/5qap5aO4i9A?rel=0&enablejsapi=1',
+  );
+
+  const ytPlaylist = parseFocusMediaUrl('https://music.youtube.com/playlist?list=PL1234567890');
+  assert.equal(ytPlaylist.ok, true);
+  assert.equal(
+    ytPlaylist.data.embedUrl,
+    'https://www.youtube-nocookie.com/embed/videoseries?list=PL1234567890&rel=0&enablejsapi=1',
+  );
+
+  assert.equal(clampFocusMediaVolume(-10), 0);
+  assert.equal(clampFocusMediaVolume(150), 100);
+  assert.equal(clampFocusMediaVolume(35.4), 35);
+  assert.equal(
+    buildYouTubeCommandPayload('setVolume', [25]),
+    '{"event":"command","func":"setVolume","args":[25]}',
+  );
+
+  const spPlaylist = parseFocusMediaUrl('https://open.spotify.com/playlist/37i9dQZF1DWWQRwui0ExPn?si=abc');
+  assert.equal(spPlaylist.ok, true);
+  assert.equal(spPlaylist.data.provider, 'spotify');
+  assert.equal(
+    spPlaylist.data.embedUrl,
+    'https://open.spotify.com/embed/playlist/37i9dQZF1DWWQRwui0ExPn?utm_source=generator',
+  );
+  assert.equal(isSpotifyCompactEmbed(spPlaylist.data.embedUrl), false);
+
+  const spTrack = parseFocusMediaUrl('https://open.spotify.com/intl-vi/track/4cOdK2wGLETKBW3PvgPWqT');
+  assert.equal(spTrack.ok, true);
+  assert.equal(isSpotifyCompactEmbed(spTrack.data.embedUrl), true);
+
+  // Reject unsafe or unsupported hosts
+  assert.equal(parseFocusMediaUrl('javascript:alert(1)').ok, false);
+  assert.equal(parseFocusMediaUrl('https://evil.example.com/watch?v=jfKfPfyJRdk').ok, false);
+  assert.equal(parseFocusMediaUrl('https://www.youtube.com/').ok, false);
+
+  // Deduplicate by embedUrl and update title
+  const first = upsertFocusMediaItem([], ytWatch.data, 'Lofi Girl', 1000);
+  assert.equal(first.next.length, 1);
+  assert.equal(first.saved.title, 'Lofi Girl');
+
+  const second = upsertFocusMediaItem(first.next, ytWatch.data, 'Lofi Study', 2000);
+  assert.equal(second.next.length, 1);
+  assert.equal(second.saved.title, 'Lofi Study');
+
+  const third = upsertFocusMediaItem(second.next, spPlaylist.data, '', 3000);
+  assert.equal(third.next.length, 2);
+  assert.equal(third.saved.title, 'Playlist Spotify');
+
+  const deepSource = await readFile(
+    new URL('../../src/features/workspace/DeepFocusStation.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(deepSource.includes('FocusMediaPanel'));
+  assert.ok(deepSource.includes('Nhạc ngoài'));
+  assert.ok(deepSource.includes('FOCUS_MEDIA_VISIBLE_KEY'));
+  assert.ok(deepSource.includes('hidden={!open || !showMediaPanel}'));
+  assert.ok(deepSource.includes('keepMediaAlive'));
+
+  const panelSource = await readFile(
+    new URL('../../src/features/workspace/FocusMediaPanel.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(panelSource.includes('<iframe'));
+  assert.ok(panelSource.includes('Link nhạc yêu thích'));
+  assert.ok(panelSource.includes('aria-label="Âm lượng nhạc YouTube"'));
+  assert.ok(panelSource.includes('Phóng rộng trình phát'));
+  assert.ok(panelSource.includes('confirmDeleteId'));
+  assert.ok(panelSource.includes('Xác nhận xóa'));
+  assert.ok(panelSource.includes('Dán link từ clipboard'));
+  assert.ok(panelSource.includes('ClipboardPaste'));
+  assert.equal(panelSource.match(/\{playerContent\}/g)?.length, 1);
+
+  const widgetCheckSource = await readFile(
+    new URL('../../src/features/workspace/FocusTimerWidget.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(widgetCheckSource.includes('onExternalMediaChange={setActiveExternalMedia}'));
+  assert.ok(widgetCheckSource.includes('Đang phát ngầm:'));
+});

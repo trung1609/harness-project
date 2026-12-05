@@ -7,6 +7,7 @@ import {
   Coffee,
   Maximize2,
   Minus,
+  Music,
   Pause,
   Play,
   Plus,
@@ -28,6 +29,7 @@ import {
   type AmbientSoundMode,
 } from './ambient-audio';
 import { DeepFocusStation } from './DeepFocusStation';
+import type { SavedFocusMediaItem } from './focus-media-links';
 import {
   computeBreakDurationMinutes,
   computeSlotElapsedSeconds,
@@ -311,6 +313,8 @@ export function FocusTimerWidget({
     elapsedSeconds: number;
     taskId: string;
   } | null>(null);
+  const [activeExternalMedia, setActiveExternalMedia] =
+    useState<SavedFocusMediaItem | null>(null);
   const [ambientOverride, setAmbientOverride] = useState<AmbientAudioPrefs | null>(() => {
     if (typeof window !== 'undefined' && window.localStorage.getItem('notebook_focus_audio_prefs')) {
       return loadAmbientAudioPrefs();
@@ -703,7 +707,7 @@ export function FocusTimerWidget({
     onStatusChange,
   ]);
 
-  if (!open && !deepFocusOpen) return null;
+  if (!open && !deepFocusOpen && !activeExternalMedia) return null;
 
   const selectedTask = tasks.find((t) => t.id === effectiveTaskId);
   const isLongBreakActive =
@@ -1199,6 +1203,26 @@ export function FocusTimerWidget({
           </div>
         )}
       </div>
+
+      {activeExternalMedia && (
+        <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/70 px-2.5 py-1.5 text-[11px] text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <Music className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" strokeWidth={2} />
+            <span className="truncate font-medium">
+              Đang phát ngầm: {activeExternalMedia.title}
+            </span>
+          </span>
+          {onOpenDeepFocus && (
+            <button
+              type="button"
+              onClick={() => onOpenDeepFocus()}
+              className="shrink-0 font-semibold text-blue-700 hover:underline dark:text-blue-300"
+            >
+              Mở
+            </button>
+          )}
+        </div>
+      )}
         </div>
       )}
 
@@ -1250,6 +1274,7 @@ export function FocusTimerWidget({
         onUpdateDailyFocusGoal={onUpdateDailyFocusGoal}
         wrapUpSummary={wrapUpSummary}
         onDismissWrapUp={() => setWrapUpSummary(null)}
+        onExternalMediaChange={setActiveExternalMedia}
       />
     </>
   );
