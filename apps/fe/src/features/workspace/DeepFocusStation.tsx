@@ -14,6 +14,7 @@ import {
   Flame,
   Maximize2,
   Minimize2,
+  Minus,
   Pause,
   Play,
   Plus,
@@ -45,6 +46,7 @@ import {
 } from './ambient-audio';
 import { FocusBreakGuide } from './FocusBreakGuide';
 import type { TimerMode } from './focus-timer-state';
+import { WheelMinutePicker, type TimerAdjustStyle } from './WheelMinutePicker';
 
 const SESSION_GOAL_STORAGE_KEY = 'notebook_focus_session_goal';
 
@@ -87,6 +89,9 @@ interface DeepFocusStationProps {
   onToggleAutoCycle?: () => void;
   completedFocusCycles?: number;
   longBreakMinutes?: number;
+  adjustStyle?: TimerAdjustStyle;
+  onChangeAdjustStyle?: (style: TimerAdjustStyle) => void;
+  onChangeTargetMinutes?: (minutes: number) => void;
   todayFocusMinutes?: number;
   dailyFocusGoalMinutes?: number;
   onUpdateDailyFocusGoal?: (minutes: number) => void;
@@ -181,6 +186,9 @@ export function DeepFocusStation({
   onToggleAutoCycle,
   completedFocusCycles = 0,
   longBreakMinutes = 15,
+  adjustStyle,
+  onChangeAdjustStyle,
+  onChangeTargetMinutes,
   todayFocusMinutes = 0,
   dailyFocusGoalMinutes = 120,
   onUpdateDailyFocusGoal,
@@ -207,6 +215,7 @@ export function DeepFocusStation({
   const [wrapReflection, setWrapReflection] = useState('');
   const [savingWrapUp, setSavingWrapUp] = useState(false);
   const [tabAlertEnabled, setTabAlertEnabled] = useState(true);
+  const [localAdjustStyle, setLocalAdjustStyle] = useState<TimerAdjustStyle>('stepper');
   const [tabWarning, setTabWarning] = useState<{
     awaySeconds: number;
     awayCount: number;
@@ -393,6 +402,18 @@ export function DeepFocusStation({
     totalSlotsSeconds > 0
       ? Math.min(100, Math.max(0, ((totalSlotsSeconds - secondsLeft) / totalSlotsSeconds) * 100))
       : 0;
+  const minMinutes = viewMode === 'break' && isLongBreakActive ? 5 : 1;
+  const maxMinutes = viewMode === 'focus' ? 240 : 60;
+  const currentTargetMinutes = viewMode === 'focus' ? focusMinutes : effectiveBreakLabel;
+  const canAdjustTime = !running && !hasStarted && Boolean(onChangeTargetMinutes);
+  const activeAdjustStyle = adjustStyle ?? localAdjustStyle;
+  const handleChangeAdjustStyle = onChangeAdjustStyle ?? setLocalAdjustStyle;
+  const quickPresets =
+    viewMode === 'focus'
+      ? [15, 25, 30, 45, 60, 90]
+      : isLongBreakActive
+        ? [10, 15, 20, 30]
+        : [5, 10, 15, 20];
 
   const liveTotalTodayMinutes =
     todayFocusMinutes + Math.floor(Math.max(0, liveElapsedSeconds) / 60);
@@ -773,9 +794,126 @@ export function DeepFocusStation({
                 </div>
               )}
 
-              <p className="font-mono text-6xl font-bold tracking-tight text-slate-900 sm:text-7xl dark:text-slate-50">
-                {formatMmSs(secondsLeft)}
-              </p>
+              {canAdjustTime && (
+                <div className="mb-3 flex items-center justify-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleChangeAdjustStyle('stepper')}
+                    className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                      activeAdjustStyle === 'stepper'
+                        ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800'
+                        : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    Nút + / -
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeAdjustStyle('wheel')}
+                    className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                      activeAdjustStyle === 'wheel'
+                        ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-800'
+                        : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    Cuộn kiểu iPhone
+                  </button>
+                </div>
+              )}
+
+              {canAdjustTime && activeAdjustStyle === 'wheel' ? (
+                <div className="mx-auto max-w-[260px] py-1">
+                  <WheelMinutePicker
+                    key={viewMode}
+                    min={minMinutes}
+                    max={maxMinutes}
+                    value={currentTargetMinutes}
+                    unitLabel="phút"
+                    onChange={(next) => onChangeTargetMinutes?.(next)}
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+                  {canAdjustTime && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Giảm 5 phút"
+                        disabled={currentTargetMinutes <= minMinutes}
+                        onClick={() =>
+                          onChangeTargetMinutes?.(Math.max(minMinutes, currentTargetMinutes - 5))
+                        }
+                        className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-xs font-semibold text-slate-600 transition-all hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 active:scale-95 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-blue-700"
+                      >
+                        -5p
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Giảm 1 phút"
+                        disabled={currentTargetMinutes <= minMinutes}
+                        onClick={() => onChangeTargetMinutes?.(currentTargetMinutes - 1)}
+                        className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 transition-all hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 active:scale-95 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-700"
+                      >
+                        <Minus className="h-5 w-5" strokeWidth={2.25} />
+                      </button>
+                    </div>
+                  )}
+
+                  <p className="min-w-[180px] font-mono text-6xl font-bold tracking-tight text-slate-900 sm:min-w-[220px] sm:text-7xl dark:text-slate-50">
+                    {formatMmSs(secondsLeft)}
+                  </p>
+
+                  {canAdjustTime && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Tăng 1 phút"
+                        disabled={currentTargetMinutes >= maxMinutes}
+                        onClick={() => onChangeTargetMinutes?.(currentTargetMinutes + 1)}
+                        className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 transition-all hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 active:scale-95 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-700"
+                      >
+                        <Plus className="h-5 w-5" strokeWidth={2.25} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Tăng 5 phút"
+                        disabled={currentTargetMinutes >= maxMinutes}
+                        onClick={() =>
+                          onChangeTargetMinutes?.(Math.min(maxMinutes, currentTargetMinutes + 5))
+                        }
+                        className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-xs font-semibold text-slate-600 transition-all hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 active:scale-95 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-blue-700"
+                      >
+                        +5p
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {canAdjustTime && (
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+                  {quickPresets.map((preset) => {
+                    const active = currentTargetMinutes === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => onChangeTargetMinutes?.(preset)}
+                        className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
+                          active
+                            ? viewMode === 'focus'
+                              ? 'border-blue-600 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-300'
+                              : 'border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
+                        }`}
+                      >
+                        {preset}p
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <div className="mx-auto mt-4 h-2 w-full max-w-md overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${

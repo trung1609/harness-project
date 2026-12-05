@@ -168,3 +168,49 @@ test('auto-cycle break calculation uses long break on every 4th cycle and 4-7-8 
   assert.equal(exhale.phase, 'exhale');
   assert.equal(exhale.secondsLeftInPhase, 8);
 });
+
+test('setSlotTargetMinutes updates idle slot duration and DeepFocusStation supports time adjustment', async () => {
+  const {
+    createInitialRuntimeState,
+    startTimerMode,
+    pauseTimerMode,
+    setSlotTargetMinutes,
+  } = await loadStateModule();
+
+  const t0 = 1_700_000_000_000;
+  let state = createInitialRuntimeState({ focusMinutes: 25, breakMinutes: 5 });
+
+  // Idle focus and break durations can be updated directly
+  state = setSlotTargetMinutes(state, 'focus', 45);
+  assert.equal(state.focus.remainingSeconds, 45 * 60);
+
+  state = setSlotTargetMinutes(state, 'break', 10);
+  assert.equal(state.break.remainingSeconds, 10 * 60);
+
+  // Running or paused slot ignores target minute changes until reset
+  state = startTimerMode(state, 'focus', t0, 'task-1');
+  const whileRunning = setSlotTargetMinutes(state, 'focus', 15);
+  assert.equal(whileRunning.focus.remainingSeconds, 45 * 60);
+
+  const paused = pauseTimerMode(state, 'focus', t0 + 10_000);
+  const whilePaused = setSlotTargetMinutes(paused, 'focus', 15);
+  assert.equal(whilePaused.focus.remainingSeconds, 45 * 60 - 10);
+
+  const deepSource = await readFile(
+    new URL('../../src/features/workspace/DeepFocusStation.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(deepSource.includes('onChangeTargetMinutes'));
+  assert.ok(deepSource.includes('WheelMinutePicker'));
+  assert.ok(deepSource.includes('aria-label="Giảm 1 phút"'));
+  assert.ok(deepSource.includes('aria-label="Tăng 1 phút"'));
+  assert.ok(deepSource.includes('aria-label="Giảm 5 phút"'));
+  assert.ok(deepSource.includes('aria-label="Tăng 5 phút"'));
+
+  const widgetSource = await readFile(
+    new URL('../../src/features/workspace/FocusTimerWidget.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(widgetSource.includes('onChangeTargetMinutes={setTargetMinutes}'));
+  assert.ok(widgetSource.includes('onChangeAdjustStyle={setAdjustStyle}'));
+});

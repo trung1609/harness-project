@@ -36,12 +36,14 @@ import {
   rehydrateTimerState,
   resetTimerMode,
   serializeTimerState,
+  setSlotTargetMinutes,
   startTimerMode,
   switchTimerTab,
   tickTimerState,
   type TimerMode,
   type TimerRuntimeState,
 } from './focus-timer-state';
+import { WheelMinutePicker, type TimerAdjustStyle } from './WheelMinutePicker';
 
 export interface FocusTimerStatus {
   running: boolean;
@@ -92,7 +94,6 @@ const STATE_STORAGE_KEY = 'notebook_pomodoro_state';
 const DEFAULT_FOCUS_MINUTES = 25;
 const DEFAULT_BREAK_MINUTES = 5;
 const DEFAULT_LONG_BREAK_MINUTES = 15;
-const WHEEL_ITEM_HEIGHT = 44;
 
 function formatMmSs(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -100,8 +101,6 @@ function formatMmSs(totalSeconds: number): string {
   const secs = String(safe % 60).padStart(2, '0');
   return `${mins}:${secs}`;
 }
-
-type AdjustStyle = 'stepper' | 'wheel';
 
 function clampMinutes(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
@@ -115,7 +114,7 @@ function loadStoredPrefs(): {
   autoCycle: boolean;
   completedFocusCycles: number;
   soundEnabled: boolean;
-  adjustStyle: AdjustStyle;
+  adjustStyle: TimerAdjustStyle;
 } {
   if (typeof window === 'undefined') {
     return {
@@ -223,146 +222,6 @@ function playBellChime(ctx: AudioContext) {
   });
 }
 
-interface WheelMinutePickerProps {
-  min: number;
-  max: number;
-  value: number;
-  unitLabel: string;
-  onChange: (next: number) => void;
-}
-
-/**
- * iPhone-style vertical scroll-snap drum picker with mouse drag, wheel, and tap support.
- */
-function WheelMinutePicker({
-  min,
-  max,
-  value,
-  unitLabel,
-  onChange,
-}: WheelMinutePickerProps) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const dragStateRef = useRef<{
-    active: boolean;
-    startY: number;
-    startScrollTop: number;
-    moved: boolean;
-  }>({ active: false, startY: 0, startScrollTop: 0, moved: false });
-  const isInitialSyncedRef = useRef(false);
-
-  const count = max - min + 1;
-  const items = Array.from({ length: count }, (_, idx) => min + idx);
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el || isInitialSyncedRef.current) return;
-    el.scrollTop = (value - min) * WHEEL_ITEM_HEIGHT;
-    isInitialSyncedRef.current = true;
-  }, [min, value]);
-
-  function handleScroll() {
-    const el = scrollRef.current;
-    if (!el) return;
-    const idx = Math.min(
-      count - 1,
-      Math.max(0, Math.round(el.scrollTop / WHEEL_ITEM_HEIGHT)),
-    );
-    const nextVal = min + idx;
-    if (nextVal !== value) {
-      onChange(nextVal);
-    }
-  }
-
-  function scrollToIndex(idx: number) {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.scrollTo({
-      top: idx * WHEEL_ITEM_HEIGHT,
-      behavior: 'smooth',
-    });
-  }
-
-  return (
-    <div
-      className="relative mx-auto h-[132px] w-full select-none overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-950/60"
-      aria-label="Cuộn chọn số phút"
-    >
-      {/* Center selection band */}
-      <div className="pointer-events-none absolute inset-x-3 top-[44px] z-0 h-[44px] rounded-xl border border-blue-200 bg-[var(--surface-card)] shadow-2xs dark:border-blue-800/80 dark:bg-slate-900" />
-
-      {/* Top & bottom fade */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-10 bg-gradient-to-b from-slate-50/95 to-transparent dark:from-slate-950/95" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-10 bg-gradient-to-t from-slate-50/95 to-transparent dark:from-slate-950/95" />
-
-      <div
-        ref={scrollRef}
-        onScroll={handleScroll}
-        onPointerDown={(e) => {
-          const el = scrollRef.current;
-          if (!el) return;
-          dragStateRef.current = {
-            active: true,
-            startY: e.clientY,
-            startScrollTop: el.scrollTop,
-            moved: false,
-          };
-          el.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          const el = scrollRef.current;
-          if (!el || !dragStateRef.current.active) return;
-          const delta = e.clientY - dragStateRef.current.startY;
-          if (Math.abs(delta) > 3) {
-            dragStateRef.current.moved = true;
-          }
-          el.scrollTop = dragStateRef.current.startScrollTop - delta;
-        }}
-        onPointerUp={(e) => {
-          const el = scrollRef.current;
-          if (!el || !dragStateRef.current.active) return;
-          dragStateRef.current.active = false;
-          if (el.hasPointerCapture(e.pointerId)) {
-            el.releasePointerCapture(e.pointerId);
-          }
-          const idx = Math.min(
-            count - 1,
-            Math.max(0, Math.round(el.scrollTop / WHEEL_ITEM_HEIGHT)),
-          );
-          scrollToIndex(idx);
-        }}
-        className="relative z-10 h-full cursor-grab snap-y snap-mandatory overflow-y-auto py-[44px] active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {items.map((num, idx) => {
-          const isSelected = num === value;
-          return (
-            <button
-              key={num}
-              type="button"
-              onClick={() => {
-                if (!dragStateRef.current.moved) {
-                  scrollToIndex(idx);
-                  onChange(num);
-                }
-              }}
-              style={{ height: `${WHEEL_ITEM_HEIGHT}px` }}
-              className={`flex w-full snap-center items-center justify-center gap-1.5 font-mono transition-all ${
-                isSelected
-                  ? 'text-2xl font-bold text-blue-600 dark:text-blue-400'
-                  : 'text-base font-medium text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300'
-              }`}
-            >
-              <span>{String(num).padStart(2, '0')}</span>
-              <span className="font-sans text-xs font-medium opacity-75">
-                {unitLabel}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 interface InitialTimerBundle {
   prefs: ReturnType<typeof loadStoredPrefs>;
   state: TimerRuntimeState;
@@ -432,7 +291,7 @@ export function FocusTimerWidget({
   const [breakMinutes, setBreakMinutes] = useState(
     () => initialBundle.prefs.breakMinutes,
   );
-  const [longBreakMinutes] = useState(
+  const [longBreakMinutes, setLongBreakMinutes] = useState(
     () => initialBundle.prefs.longBreakMinutes,
   );
   const [autoCycle, setAutoCycle] = useState(
@@ -444,7 +303,7 @@ export function FocusTimerWidget({
   const [soundEnabled, setSoundEnabled] = useState(
     () => initialBundle.prefs.soundEnabled,
   );
-  const [adjustStyle, setAdjustStyle] = useState<AdjustStyle>(
+  const [adjustStyle, setAdjustStyle] = useState<TimerAdjustStyle>(
     () => initialBundle.prefs.adjustStyle,
   );
   const [wrapUpSummary, setWrapUpSummary] = useState<{
@@ -847,27 +706,26 @@ export function FocusTimerWidget({
   if (!open && !deepFocusOpen) return null;
 
   const selectedTask = tasks.find((t) => t.id === effectiveTaskId);
+  const isLongBreakActive =
+    completedFocusCycles > 0 && completedFocusCycles % 4 === 0;
+  const effectiveBreakMinutes = isLongBreakActive ? longBreakMinutes : breakMinutes;
   const currentTargetMinutes =
-    viewMode === 'focus' ? focusMinutes : breakMinutes;
+    viewMode === 'focus' ? focusMinutes : effectiveBreakMinutes;
+  const minMinutes = viewMode === 'break' && isLongBreakActive ? 5 : 1;
   const maxMinutes = viewMode === 'focus' ? 240 : 60;
   const canAdjustTime = !running && !hasStarted;
 
   function setTargetMinutes(nextRaw: number) {
-    const next = clampMinutes(nextRaw, 1, maxMinutes);
+    const next = clampMinutes(nextRaw, minMinutes, maxMinutes);
     if (viewMode === 'focus') {
       setFocusMinutes(next);
+    } else if (isLongBreakActive) {
+      setLongBreakMinutes(next);
     } else {
       setBreakMinutes(next);
     }
     setTimerState((prev) => {
-      if (prev[viewMode].running || prev[viewMode].hasStarted) return prev;
-      const updated = {
-        ...prev,
-        [viewMode]: {
-          ...prev[viewMode],
-          remainingSeconds: next * 60,
-        },
-      };
+      const updated = setSlotTargetMinutes(prev, viewMode, next);
       timerStateRef.current = updated;
       return updated;
     });
@@ -1106,7 +964,7 @@ export function FocusTimerWidget({
           }`}
         >
           <Coffee className="h-3.5 w-3.5" strokeWidth={1.75} />
-          <span>Nghỉ {breakMinutes} phút</span>
+          <span>Nghỉ {effectiveBreakMinutes} phút</span>
           {viewMode !== 'break' && (breakSlot.running || breakSlot.hasStarted) && (
             <span className="ml-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
               {breakSlot.running && (
@@ -1151,7 +1009,7 @@ export function FocusTimerWidget({
         {canAdjustTime && adjustStyle === 'wheel' ? (
           <WheelMinutePicker
             key={viewMode}
-            min={1}
+            min={minMinutes}
             max={maxMinutes}
             value={currentTargetMinutes}
             unitLabel="phút"
@@ -1163,7 +1021,7 @@ export function FocusTimerWidget({
               <button
                 type="button"
                 aria-label="Giảm 1 phút"
-                disabled={currentTargetMinutes <= 1}
+                disabled={currentTargetMinutes <= minMinutes}
                 onClick={() => setTargetMinutes(currentTargetMinutes - 1)}
                 className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 transition-all hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 active:scale-95 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-700"
               >
@@ -1384,6 +1242,9 @@ export function FocusTimerWidget({
         onToggleAutoCycle={() => setAutoCycle((prev) => !prev)}
         completedFocusCycles={completedFocusCycles}
         longBreakMinutes={longBreakMinutes}
+        adjustStyle={adjustStyle}
+        onChangeAdjustStyle={setAdjustStyle}
+        onChangeTargetMinutes={setTargetMinutes}
         todayFocusMinutes={todayFocusMinutes}
         dailyFocusGoalMinutes={dailyFocusGoalMinutes}
         onUpdateDailyFocusGoal={onUpdateDailyFocusGoal}

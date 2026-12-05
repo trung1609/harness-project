@@ -128,6 +128,23 @@ export function resetTimerMode(
   };
 }
 
+export function setSlotTargetMinutes(
+  state: TimerRuntimeState,
+  mode: TimerMode,
+  targetMinutes: number,
+): TimerRuntimeState {
+  const current = state[mode];
+  if (current.running || current.hasStarted) return state;
+  const safeMinutes = Math.max(1, Math.round(targetMinutes));
+  return {
+    ...state,
+    [mode]: {
+      ...current,
+      remainingSeconds: safeMinutes * 60,
+    },
+  };
+}
+
 export function tickTimerState(
   state: TimerRuntimeState,
   nowMs: number,
